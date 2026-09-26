@@ -1,3 +1,4 @@
+import contextlib
 import math
 import numpy as np
 import time
@@ -8,7 +9,6 @@ from openpilot.cereal import log, messaging, custom
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import Ratekeeper
-from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
@@ -31,6 +31,8 @@ VOLUME_BASE = 20
 if HARDWARE.get_device_type() == "tizi":
   AMBIENT_DB = 30
   VOLUME_BASE = 10
+
+REINIT_RETRY_INTERVAL = 3.0
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
 AudibleAlertSP = custom.SelfdriveStateSP.AudibleAlert
@@ -92,6 +94,7 @@ class Soundd(QuietMode):
     self.pending_stop = False
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
+    self.spl_received = False
 
   def load_sounds(self):
     self.loaded_sounds: dict[int, np.ndarray] = {}
@@ -173,12 +176,39 @@ class Soundd(QuietMode):
     volume = ((weighted_db - AMBIENT_DB) / DB_SCALE) * (MAX_VOLUME - MIN_VOLUME) + MIN_VOLUME
     return math.pow(VOLUME_BASE, (np.clip(volume, MIN_VOLUME, MAX_VOLUME) - 1))
 
-  @retry(attempts=10, delay=3)
-  def get_stream(self, sd):
-    # reload sounddevice to reinitialize portaudio
+  def _reinit_stream(self, sd, stream):
+    if stream is not None:
+      with contextlib.suppress(Exception):
+        stream.close()
+
+    # reload sounddevice to reinitialize portaudio, then open the output stream
     sd._terminate()
     sd._initialize()
-    return sd.OutputStream(channels=1, samplerate=SAMPLE_RATE, callback=self.callback, blocksize=SAMPLE_BUFFER)
+    new_stream = sd.OutputStream(channels=1, samplerate=SAMPLE_RATE, callback=self.callback, blocksize=SAMPLE_BUFFER)
+    try:
+      new_stream.start()
+    except Exception:
+      with contextlib.suppress(Exception):
+        new_stream.close()
+      raise
+    cloudlog.info(f"soundd stream started: {new_stream.samplerate=} {new_stream.channels=} {new_stream.dtype=} {new_stream.device=}, {new_stream.blocksize=}")
+    return new_stream
+
+  def update_volume(self, valid: bool, sound_pressure_weighted_db: float) -> None:
+    # Only adapt volume from valid mic data. With invalid (stale) soundPressure
+    # we freeze instead of decaying towards MIN_VOLUME, so critical alerts can
+    # never be silenced by a broken mic (https://github.com/commaai/openpilot/issues/36088)
+    if not valid:
+      if self.spl_received:
+        cloudlog.warning("soundd: soundPressure invalid, freezing alert volume")
+        self.spl_received = False
+      return
+
+    self.spl_received = True
+    self.spl_filter_weighted.update(sound_pressure_weighted_db)
+    # freeze volume during alerts to avoid mic feedback increasing volume
+    if self.current_alert == AudibleAlert.none:
+      self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
 
   def soundd_thread(self):
     # sounddevice must be imported after forking processes
@@ -186,21 +216,28 @@ class Soundd(QuietMode):
     micd.patch_sounddevice(sd)
 
     sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure'])
+    rk = Ratekeeper(20)
+    stream = None
+    last_reinit_time: float | None = None
 
-    with self.get_stream(sd) as stream:
-      rk = Ratekeeper(20)
-
-      cloudlog.info(f"soundd stream started: {stream.samplerate=} {stream.channels=} {stream.dtype=} {stream.device=}, {stream.blocksize=}")
+    try:
       while True:
+        if stream is None or not stream.active:
+          now = time.monotonic()
+          if last_reinit_time is None or (now - last_reinit_time) >= REINIT_RETRY_INTERVAL:
+            last_reinit_time = now
+            try:
+              stream = self._reinit_stream(sd, stream)
+            except Exception:
+              stream = None
+              cloudlog.exception("soundd failed to open stream")
+
         sm.update(0)
 
         self.load_param()
 
-        # freeze volume during alerts to avoid mic feedback increasing volume
         if sm.updated['soundPressure']:
-          self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
-          if self.current_alert == AudibleAlert.none:
-            self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
+          self.update_volume(bool(sm.valid['soundPressure']), float(sm["soundPressure"].soundPressureWeightedDb))
 
         self.get_audible_alert(sm)
 
@@ -211,8 +248,10 @@ class Soundd(QuietMode):
           self.current_volume = max(self.current_volume, ramp_vol)
 
         rk.keep_time()
-
-        assert stream.active
+    finally:
+      if stream is not None:
+        with contextlib.suppress(Exception):
+          stream.close()
 
 
 def main():
