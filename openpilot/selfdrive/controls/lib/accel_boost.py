@@ -12,6 +12,8 @@ def get_accel_boost(personality=log.LongitudinalPersonality.standard):
     return 0.0, 0.0
   elif personality==log.LongitudinalPersonality.standard:
     return 0.15, 0.1
+  elif personality==log.LongitudinalPersonality.moderate:
+    return 0.225, 0.15
   elif personality==log.LongitudinalPersonality.aggressive:
     return 0.3, 0.2
   else:

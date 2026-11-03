@@ -1,6 +1,7 @@
 import numpy as np
 import raylib_nb as rl
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.controls.lib.longitudinal_personality import personality_to_gap_bars
 from openpilot.selfdrive.ui.mici.onroad import DIMMED_ICON_ALPHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -12,7 +13,8 @@ class LongIndicator(Widget):
   def __init__(self):
     super().__init__()
     self._icons = [(self._texture('car', 40, 31), 96), (self._texture('distance_1', 33, 8), 123),
-                   (self._texture('distance_2', 40, 9), 138), (self._texture('distance_3', 48, 10), 155)]
+                   (self._texture('distance_2', 40, 9), 138), (self._texture('distance_3', 48, 10), 155),
+                   (self._texture('distance_3', 48, 10), 170)]
     self._lit_filters = [FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in self._icons]
     self._alpha_filter = FirstOrderFilter(np.zeros(2), 0.05, 1 / gui_app.target_fps)
     self._status = StatusFade(0.1)
@@ -38,10 +40,11 @@ class LongIndicator(Widget):
     self._draw_centered(self._txt_speed_dial, dial_rect, 120, (0.9 - (0.9 - DIMMED_ICON_ALPHA) * disengaged) * dial_alpha)
 
     live = ui_state.started and ui_state.received_since_started('selfdriveState')
-    personality = ui_state.sm['selfdriveState'].personality.raw if live else ui_state.personality_param
+    personality = ui_state.sm['selfdriveState'].personality if live else ui_state.personality_param
+    gap_bars = personality_to_gap_bars(personality)
     lit_alpha = 0.9 + (0.63 - 0.9) * disengaged
     for i, ((txt, y), f) in enumerate(zip(self._icons, self._lit_filters, strict=True)):
-      lit = f.update(self._has_lead if i == 0 else i <= personality + 1)
+      lit = f.update(self._has_lead if i == 0 else i <= gap_bars)
       self._draw_centered(txt, rect, y, (0.35 + (lit_alpha - 0.35) * lit) * icons_alpha)
 
   @staticmethod

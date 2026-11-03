@@ -1,4 +1,5 @@
 from openpilot.cereal import log
+from openpilot.selfdrive.controls.lib.longitudinal_personality import LONGITUDINAL_PERSONALITY_ORDER, LONGITUDINAL_PERSONALITY_TO_BUTTON
 
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
@@ -14,10 +15,13 @@ class DrivingLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
 
-    self._personality_toggle = BigMultiParamToggle("driving personality", "LongitudinalPersonality", ["aggressive", "standard", "relaxed"],
+    self._personality_toggle = BigMultiParamToggle("driving personality", "LongitudinalPersonality",
+                                                   ["aggressive", "moderate", "standard", "relaxed"],
+                                                   param_values=list(LONGITUDINAL_PERSONALITY_ORDER),
                                                    description="Standard is recommended.\n" +
                                                                "Aggressive follows closer, with firmer gas and braking.\n" +
-                                                               "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
+                                                               "Moderate is between Aggressive and Standard.\n" +
+                                                               "Relaxed leaves more space, with gentler acceleration.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
@@ -60,7 +64,7 @@ class DrivingLayoutMici(NavScroller):
     if ui_state.sm.updated["selfdriveState"]:
       personality = PERSONALITY_TO_INT[ui_state.sm["selfdriveState"].personality]
       if personality != ui_state.personality and ui_state.started:
-        self._personality_toggle.set_value(self._personality_toggle._options[personality])
+        self._personality_toggle.set_value(self._personality_toggle._options[LONGITUDINAL_PERSONALITY_TO_BUTTON[personality]])
       ui_state.personality = personality
 
   def show_event(self):
