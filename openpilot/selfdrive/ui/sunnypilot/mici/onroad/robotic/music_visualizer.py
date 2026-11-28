@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import math
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.music_analyzer import MusicState, NUM_BANDS

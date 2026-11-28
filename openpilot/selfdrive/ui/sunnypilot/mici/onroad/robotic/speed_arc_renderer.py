@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import math
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.filter_simple import BounceFilter
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.expressions import (
@@ -214,5 +214,5 @@ class SpeedArcRenderer:
       hy = -(13.0 * math.cos(ang) - 5.0 * math.cos(2.0 * ang) - 2.0 * math.cos(3.0 * ang) - math.cos(4.0 * ang)) - 2.2
       pts.append(rl.Vector2(cx + hx * scale, cy + hy * scale))
     center = rl.Vector2(cx, cy + radius * 0.05)
-    for i in range(n_pts):
-      rl.draw_triangle(center, pts[(i + 1) % n_pts], pts[i], color)
+    fan = [center, *reversed(pts), pts[-1]]
+    rl.draw_triangle_fan(fan, len(fan), color)

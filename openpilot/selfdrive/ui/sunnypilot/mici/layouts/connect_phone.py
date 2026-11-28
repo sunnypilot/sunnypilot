@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import time
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
