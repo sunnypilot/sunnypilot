@@ -161,8 +161,8 @@ class TestRoboticMoodEngine(OpenpilotTestCase):
     assert engine.mood == RoboticMood.TURN_SIGNAL
     assert target.blinker_side == -1
 
-    # Sharp turn triggers SHARP_TURN with centrifugal tilt
-    snap_sharp = DrivingSnapshot(started=True, engaged=False, status=UIStatus.DISENGAGED, v_ego=12.0, steering_angle_deg=55.0)
+    # Sharp high-speed turn triggers SHARP_TURN with centrifugal tilt
+    snap_sharp = DrivingSnapshot(started=True, engaged=False, status=UIStatus.DISENGAGED, v_ego=22.0, yaw_rate=-0.18)
     target = engine.update(snap_sharp, now=25.0)
     assert engine.mood == RoboticMood.SHARP_TURN
     assert abs(target.tilt_y) >= 10.0
@@ -212,29 +212,30 @@ class TestRoboticMoodEngine(OpenpilotTestCase):
       state = speech_analyzer.process_samples(seg)
     assert state.is_music is False, f"Talking falsely triggered music (conf={state.confidence:.2f})"
 
-    # 3. Simulated rhythmic harmonic music (120 BPM kick + chords + hi-hat) -> MUST be detected
+    # 3. Simulated quiet cabin music mixed with highway road rumble -> MUST be detected
     music_analyzer = MusicAnalyzer(sr)
     beat_period = 0.5  # 120 BPM
     for idx in range(100):  # 5.0 s
       t = (idx * chunk_len + np.arange(chunk_len, dtype=np.float32)) / sr
       beat_t = t % beat_period
-      kick = 0.22 * np.exp(-beat_t * 18.0) * np.sin(2 * np.pi * 95.0 * t)
+      kick = 0.035 * np.exp(-beat_t * 18.0) * np.sin(2 * np.pi * 95.0 * t)
       chord = (
-        0.09 * np.sin(2 * np.pi * 261.6 * t)
-        + 0.07 * np.sin(2 * np.pi * 329.6 * t)
-        + 0.07 * np.sin(2 * np.pi * 392.0 * t)
+        0.018 * np.sin(2 * np.pi * 261.6 * t)
+        + 0.015 * np.sin(2 * np.pi * 329.6 * t)
+        + 0.015 * np.sin(2 * np.pi * 392.0 * t)
       )
       hihat_t = (t + 0.25) % beat_period
-      hihat = 0.08 * np.exp(-hihat_t * 35.0) * np.sin(2 * np.pi * 5200.0 * t)
-      mix = (kick + chord + hihat).astype(np.float32)
+      hihat = 0.014 * np.exp(-hihat_t * 35.0) * np.sin(2 * np.pi * 5200.0 * t)
+      road_rumble = rng.normal(0.0, 0.008, size=chunk_len).astype(np.float32)
+      mix = (kick + chord + hihat + road_rumble).astype(np.float32)
       state = music_analyzer.process_samples(mix)
-    assert state.is_music is True, f"Music was not detected (conf={state.confidence:.2f})"
+    assert state.is_music is True, f"Quiet cabin music over road rumble was not detected (conf={state.confidence:.2f})"
     assert max(state.bands) > 0.2
 
-    # 4. Mood engine enters MUSIC_GROOVE when cruising/idling, overridden immediately by alerts
+    # 4. Mood engine enters MUSIC_GROOVE when cruising/idling (even during gentle low-speed turn), overridden by alerts
     engine = self._engine()
     music_on = MusicState(is_music=True, confidence=0.85, beat_pulse=0.7, groove_phase=1.2, bpm=120.0, energy=0.7)
-    snap_cruise = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=25.0, music=music_on)
+    snap_cruise = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=25.0, steering_angle_deg=20.0, music=music_on)
     engine.update(snap_cruise, now=10.0)
     engine.update(snap_cruise, now=15.0)
     assert engine.mood == RoboticMood.MUSIC_GROOVE
@@ -247,24 +248,27 @@ class TestRoboticMoodEngine(OpenpilotTestCase):
     engine.update(snap_alert, now=15.5)
     assert engine.mood == RoboticMood.USER_PROMPT
 
-  def test_centrifugal_turn_squish_and_pitch_response(self):
+  def test_centrifugal_turn_squish_direction_speed_gate_and_no_vertical(self):
     engine = self._engine()
-    # Gentle left turn (yaw_rate > 0 -> pushed right: squish_force > 0)
-    snap_mild = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=15.0, yaw_rate=0.10, pitch_rad=0.05)
-    engine.update(snap_mild, now=10.0)
-    t_mild = engine.update(snap_mild, now=15.0)
-    assert t_mild.squish_force > 0.15
-    assert t_mild.pitch_offset_y > 0.0
+    # Low-speed controlled turn (v_ego=5 m/s) -> stays calm, zero squish, zero vertical movement
+    snap_slow = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=5.0, yaw_rate=0.25, pitch_rad=0.10, pitch_rate=0.2)
+    engine.update(snap_slow, now=10.0)
+    t_slow = engine.update(snap_slow, now=15.0)
+    assert t_slow.squish_force == 0.0
+    assert t_slow.pitch_offset_y == 0.0
+    assert engine.mood == RoboticMood.CRUISING_HAPPY
 
-    # Fast left turn (high lateral G -> strongly squished right + surprised mouth)
-    snap_fast = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=24.0, yaw_rate=0.18, pitch_rate=-0.2)
-    t_fast = engine.update(snap_fast, now=16.0)
+    # High-speed RIGHT turn (yaw_rate > 0 in FRD) -> pushed LEFT (squish_force < 0, opposite side of turn)
+    snap_right_fast = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=24.0, yaw_rate=0.19, pitch_rad=0.10)
+    t_right = engine.update(snap_right_fast, now=16.0)
     assert engine.mood == RoboticMood.SHARP_TURN
-    assert t_fast.squish_force > t_mild.squish_force
-    assert t_fast.squish_force > 0.65
-    assert t_fast.mouth == MouthGlyph.SURPRISED
-
-    # Fast right turn (yaw_rate < 0 -> pushed left: squish_force < 0)
-    snap_right = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=22.0, yaw_rate=-0.18)
-    t_right = engine.update(snap_right, now=17.0)
     assert t_right.squish_force < -0.65
+    assert t_right.pitch_offset_y == 0.0
+    assert t_right.mouth == MouthGlyph.SURPRISED
+
+    # High-speed LEFT turn (yaw_rate < 0 in FRD) -> pushed RIGHT (squish_force > 0, opposite side of turn)
+    snap_left_fast = DrivingSnapshot(started=True, engaged=True, status=UIStatus.ENGAGED, v_ego=24.0, yaw_rate=-0.19)
+    t_left = engine.update(snap_left_fast, now=17.0)
+    assert engine.mood == RoboticMood.SHARP_TURN
+    assert t_left.squish_force > 0.65
+    assert t_left.pitch_offset_y == 0.0

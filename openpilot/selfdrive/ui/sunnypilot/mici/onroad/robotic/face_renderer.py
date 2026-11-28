@@ -99,10 +99,10 @@ class ProceduralFaceRenderer:
     if target.show_speed_lines:
       self._draw_speed_lines(rect, core_color, eff_alpha, t)
 
-    # Slide the whole face toward the opposite side of the turn under centrifugal force
+    # Slide the whole face horizontally toward the opposite side of the turn under centrifugal force
     centrifugal_shift_x = squish * 76.0
     cx = rect.x + rect.width / 2.0 + gaze_x + centrifugal_shift_x
-    cy = rect.y + rect.height / 2.0 - 8.0 + gaze_y + bounce_y + pitch_y + y_shift
+    cy = rect.y + rect.height / 2.0 - 8.0 + gaze_y + bounce_y + y_shift
 
     # Compress spacing between eyes as the bot gets smooshed against the side wall
     spacing = self.EYE_SPACING * (1.0 - 0.24 * squish_abs)
