@@ -144,7 +144,10 @@ class Soundd(QuietMode):
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    vol = self.current_volume
+    if self.robotic_sound_pack.enabled and not self.enabled and self.current_alert != AudibleAlert.none:
+      vol = max(vol, 0.35)
+    return ret * vol
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:

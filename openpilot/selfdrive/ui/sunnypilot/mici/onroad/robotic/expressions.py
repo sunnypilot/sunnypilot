@@ -28,8 +28,9 @@ HARD_DECEL_THRESHOLD = -3.0        # m/s^2 triggers startled star eyes
 SHARP_ACCEL_THRESHOLD = 2.2        # m/s^2 triggers excited boost eyes
 STANDSTILL_POUT_DELAY = 8.0        # seconds at standstill before pouting
 STANDSTILL_SLEEPY_DELAY = 35.0     # seconds at standstill before sleepy
-CURVE_STEER_THRESHOLD = 15.0       # degrees steering angle for curve tracking
-SHARP_TURN_THRESHOLD = 45.0        # degrees steering angle for intense centrifugal lean
+MIN_TURN_SPEED_MS = 6.5            # m/s (~15 mph) min speed for passenger centrifugal feel
+MIN_LAT_ACCEL_MS2 = 1.8            # m/s^2 (~0.18 g) deadzone so gentle/low-speed turns stay calm
+MAX_LAT_ACCEL_MS2 = 5.2            # m/s^2 (~0.53 g) full wall-squish lateral acceleration
 SET_SPEED_SHOW_DURATION = 3.0      # seconds to show speed arc on set-speed change
 ENGAGE_HAPPY_DURATION = 0.9        # seconds of joyful crescent eyes on engage
 ENGAGE_SPEED_CONFIRM = 2.0         # seconds of speed readout right after happy engage
@@ -356,21 +357,20 @@ class RoboticMoodEngine:
 
     self.showing_speed = False
 
-    # Compute physical centrifugal force (-1 = pushed left, +1 = pushed right) & pitch bob
-    # Positive yaw_rate (turning left) pushes the bot toward the right wall (+1)
+    # Compute pure horizontal centrifugal force (-1 = pushed left, +1 = pushed right).
+    # In openpilot FRD frame, yaw_rate > 0 is a RIGHT turn, which pushes a passenger to the LEFT (-1).
+    # Only triggers on sharper / higher-speed turns (v_ego >= 6.5 m/s and |lat_accel| >= 1.8 m/s^2).
     effective_yaw = snap.yaw_rate
     if abs(effective_yaw) < 1e-4 and abs(snap.curvature) > 1e-5:
       effective_yaw = snap.v_ego * snap.curvature
-    lat_accel = snap.v_ego * effective_yaw  # m/s^2
-    # Blend true lateral G with direct gyro yaw-rate so even tight low-speed turns feel lively
-    centrifugal_raw = (lat_accel / 4.2) + (effective_yaw / 1.4) * 0.35
-    if abs(centrifugal_raw) < 0.05 and abs(snap.steering_angle_deg) > CURVE_STEER_THRESHOLD and not snap.standstill:
-      # Fallback for desktop previews/simulators without IMU data
-      centrifugal_raw = max(-1.0, min(1.0, (snap.steering_angle_deg / 90.0) * max(0.35, snap.v_ego / 20.0)))
-    squish_force = max(-1.0, min(1.0, centrifugal_raw)) if not snap.standstill else 0.0
-    if abs(squish_force) < 0.08:
-      squish_force = 0.0
-    pitch_offset_y = max(-22.0, min(22.0, snap.pitch_rad * 55.0 + snap.pitch_rate * 20.0))
+
+    squish_force = 0.0
+    if not snap.standstill and snap.v_ego >= MIN_TURN_SPEED_MS:
+      lat_accel = -snap.v_ego * effective_yaw  # opposite side of the turn
+      abs_lat = abs(lat_accel)
+      if abs_lat >= MIN_LAT_ACCEL_MS2:
+        mag = min(1.0, (abs_lat - MIN_LAT_ACCEL_MS2) / (MAX_LAT_ACCEL_MS2 - MIN_LAT_ACCEL_MS2))
+        squish_force = mag if lat_accel > 0 else -mag
 
     if alert is not None and alert_status == AlertStatus.critical:
       self.mood = RoboticMood.CRITICAL
@@ -395,9 +395,9 @@ class RoboticMoodEngine:
       self.mood = RoboticMood.BOOST_ACCEL
     elif blinker_side != 0:
       self.mood = RoboticMood.TURN_SIGNAL
-    elif (abs(squish_force) >= 0.42 or abs(snap.steering_angle_deg) >= SHARP_TURN_THRESHOLD) and not snap.standstill:
+    elif abs(squish_force) >= 0.35:
       self.mood = RoboticMood.SHARP_TURN
-    elif (abs(squish_force) >= 0.18 or abs(snap.steering_angle_deg) > CURVE_STEER_THRESHOLD) and not snap.standstill:
+    elif abs(squish_force) >= 0.12:
       self.mood = RoboticMood.CURVE_FOCUS
     elif snap.started and snap.music is not None and snap.music.is_music and alert is None:
       self.mood = RoboticMood.MUSIC_GROOVE
@@ -428,7 +428,7 @@ class RoboticMoodEngine:
       scale_x=squash_x * breathe_scale,
       scale_y=stretch_y * (2.0 - breathe_scale),
       squish_force=squish_force,
-      pitch_offset_y=pitch_offset_y,
+      pitch_offset_y=0.0,
       blind_spot_side=bsm_side,
       blinker_side=blinker_side,
     )
@@ -550,27 +550,27 @@ class RoboticMoodEngine:
       target.show_zzz = True
 
     elif self.mood == RoboticMood.SHARP_TURN:
-      intensity = max(abs(squish_force), min(1.0, abs(snap.steering_angle_deg) / 85.0))
-      push_dir = 1.0 if squish_force > 0 else (-1.0 if squish_force < 0 else (1.0 if snap.steering_angle_deg > 0 else -1.0))
+      intensity = abs(squish_force)
+      push_dir = 1.0 if squish_force >= 0 else -1.0
       target.squish_force = push_dir * intensity
       target.width = 108.0
       target.height = 104.0
       target.top_lid = 0.10 + 0.14 * intensity
       target.top_slant = 5.0 + 7.0 * intensity
       target.gaze_x = push_dir * 12.0  # squish renderer handles primary wall slide
-      target.gaze_y = -3.0
+      target.gaze_y = 0.0
       target.tilt_y = push_dir * (8.0 + 8.0 * intensity)
-      target.mouth = MouthGlyph.SURPRISED if intensity >= 0.62 else MouthGlyph.SMILE
+      target.mouth = MouthGlyph.SURPRISED if intensity >= 0.55 else MouthGlyph.SMILE
 
     elif self.mood == RoboticMood.CURVE_FOCUS:
-      intensity = max(abs(squish_force), min(0.5, abs(snap.steering_angle_deg) / 70.0))
-      push_dir = 1.0 if squish_force > 0 else (-1.0 if squish_force < 0 else (1.0 if snap.steering_angle_deg > 0 else -1.0))
+      intensity = abs(squish_force)
+      push_dir = 1.0 if squish_force >= 0 else -1.0
       target.squish_force = push_dir * intensity
       target.width = 106.0
       target.height = 106.0
       target.top_lid = 0.08
       target.gaze_x = push_dir * 8.0
-      target.gaze_y = -2.0
+      target.gaze_y = 0.0
       target.tilt_y = push_dir * (5.0 + 6.0 * intensity)
       target.mouth = MouthGlyph.SMILE
 
