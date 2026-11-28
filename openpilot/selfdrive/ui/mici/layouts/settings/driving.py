@@ -33,9 +33,12 @@ class DrivingLayoutMici(NavScroller):
       "MiciRoboticUI",
       description="Replace the onroad camera view with an expressive EMO-inspired robotic face and robotic alert voices.",
     )
+    radar_tracks = BigMultiParamToggle("radar tracks", "RadarTracks", ["off", "lead only", "full radar"])
+    self._radar_tracks_toggle = radar_tracks
 
     self._scroller.add_widgets([
       robotic_ui_toggle,
+      radar_tracks,
       self._personality_toggle,
       self._initial_cruise_speed,
       always_on_dm_toggle,
@@ -83,3 +86,4 @@ class DrivingLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._radar_tracks_toggle._load_value()
