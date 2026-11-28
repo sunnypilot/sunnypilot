@@ -28,9 +28,11 @@ class DrivingLayoutMici(NavScroller):
     enable_openpilot = BigParamControl("enable sunnypilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
-
+    radar_tracks = BigMultiParamToggle("radar tracks", "RadarTracks", ["off", "lead only", "full radar"])
+    self._radar_tracks_toggle = radar_tracks
 
     self._scroller.add_widgets([
+      radar_tracks,
       self._personality_toggle,
       self._initial_cruise_speed,
       always_on_dm_toggle,
@@ -77,3 +79,4 @@ class DrivingLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._radar_tracks_toggle._load_value()
