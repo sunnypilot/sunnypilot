@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import math
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.filter_simple import BounceFilter, FirstOrderFilter
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.expressions import (
@@ -287,23 +287,22 @@ class ProceduralFaceRenderer:
       lid_h = max(42.0, h * (top_lid + 0.55))
       lid_w = w + 80.0
       lid_cy = (cy - h / 2.0) + h * top_lid - lid_h / 2.0 - 4.0
-      rl.draw_rectangle_pro(
-        rl.Rectangle(cx, lid_cy, lid_w, lid_h),
-        rl.Vector2(lid_w / 2.0, lid_h / 2.0),
-        slant_deg,
-        rl.BLACK,
-      )
+      if abs(slant_deg) > 0.01:
+        rad = math.radians(slant_deg)
+        c_ang, s_ang = math.cos(rad), math.sin(rad)
+        hw, hh = lid_w / 2.0, lid_h / 2.0
+        # CCW quad around (cx, lid_cy) in y-down screen coordinates
+        corners = [(-hw, -hh), (-hw, hh), (hw, hh), (hw, -hh)]
+        quad = [rl.Vector2(cx + x * c_ang - y * s_ang, lid_cy + x * s_ang + y * c_ang) for x, y in corners]
+        rl.draw_triangle_fan(quad, 4, rl.BLACK)
+      else:
+        rl.draw_rectangle_rec(rl.Rectangle(cx - lid_w / 2.0, lid_cy - lid_h / 2.0, lid_w, lid_h), rl.BLACK)
 
     if bottom_lid > 0.01:
       lid_h = max(36.0, h * (bottom_lid + 0.45))
       lid_w = w + 80.0
       lid_cy = (cy + h / 2.0) - h * bottom_lid + lid_h / 2.0 + 4.0
-      rl.draw_rectangle_pro(
-        rl.Rectangle(cx, lid_cy, lid_w, lid_h),
-        rl.Vector2(lid_w / 2.0, lid_h / 2.0),
-        0.0,
-        rl.BLACK,
-      )
+      rl.draw_rectangle_rec(rl.Rectangle(cx - lid_w / 2.0, lid_cy - lid_h / 2.0, lid_w, lid_h), rl.BLACK)
 
   def _draw_boost_sparkle(self, cx: float, cy: float, size: float, alpha: float, t: float) -> None:
     """4-point pulsing star sparkle inside eyes during sharp acceleration."""
@@ -336,10 +335,8 @@ class ProceduralFaceRenderer:
       rl.Color(color.r, color.g, color.b, 0),
     )
     center = rl.Vector2(cx, cy)
-    for i in range(10):
-      p1 = pts[i]
-      p2 = pts[(i + 1) % 10]
-      rl.draw_triangle(center, p2, p1, color)
+    fan = [center, *reversed(pts), pts[-1]]
+    rl.draw_triangle_fan(fan, len(fan), color)
 
   def _draw_heart_eye(self, cx: float, cy: float, radius: float, color: rl.Color, alpha: float, with_glow: bool = True) -> None:
     """Seamless, perfectly symmetrical 48-point parametric smooth heart curve."""
@@ -364,11 +361,9 @@ class ProceduralFaceRenderer:
       pts.append(rl.Vector2(cx + hx * scale, cy + hy * scale))
 
     center = rl.Vector2(cx, cy + radius * 0.05)
-    for i in range(n_pts):
-      p1 = pts[i]
-      p2 = pts[(i + 1) % n_pts]
-      # Parametric curve runs clockwise in screen coords (y-down), so (center, p2, p1) is CCW
-      rl.draw_triangle(center, p2, p1, color)
+    # Parametric curve runs clockwise in screen coords (y-down), so reversed fan is CCW
+    fan = [center, *reversed(pts), pts[-1]]
+    rl.draw_triangle_fan(fan, len(fan), color)
 
   def _draw_crescent_eye(self, cx: float, cy: float, w: float, h: float, color: rl.Color, alpha: float) -> None:
     radius = min(w, h) * 0.50
