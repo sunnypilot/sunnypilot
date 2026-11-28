@@ -124,35 +124,45 @@ def synthesize_robotic_phrase(text: str, rate: int = 205, carrier_hz: float = 17
 
 
 def build_all_sounds() -> None:
-  # 1. EMO-style expressive chirps & vocalizations (punchy & bubbly loudness matching stock WAVs)
+  # 1. EMO-style expressive chirps & vocalizations (punchy multi-syllable trills)
   engage = np.concatenate([
-    emo_chirp(660, 1020, 0.11, gain=0.88),
-    silence(0.025),
-    emo_chirp(1020, 1580, 0.19, vibrato_hz=24, vibrato_depth=28, gain=0.94),
+    emo_chirp(620, 980, 0.10, gain=0.92),
+    silence(0.02),
+    emo_chirp(920, 1340, 0.10, gain=0.94),
+    silence(0.02),
+    emo_chirp(1220, 1780, 0.18, vibrato_hz=28, vibrato_depth=40, gain=0.96),
   ])
   write_wav(OUT_DIR / "engage.wav", engage)
 
   disengage = np.concatenate([
-    emo_chirp(1080, 740, 0.13, gain=0.86),
+    emo_chirp(1240, 880, 0.12, gain=0.90),
     silence(0.025),
-    emo_chirp(700, 440, 0.19, gain=0.84),
+    emo_chirp(820, 480, 0.22, vibrato_hz=18, vibrato_depth=22, gain=0.90),
   ])
   write_wav(OUT_DIR / "disengage.wav", disengage)
 
   refuse = np.concatenate([
-    emo_chirp(480, 340, 0.12, vibrato_hz=32, vibrato_depth=28, gain=0.88),
-    silence(0.04),
-    emo_chirp(390, 270, 0.16, vibrato_hz=32, vibrato_depth=28, gain=0.88),
+    emo_chirp(520, 340, 0.12, vibrato_hz=36, vibrato_depth=35, gain=0.92),
+    silence(0.035),
+    emo_chirp(420, 260, 0.18, vibrato_hz=36, vibrato_depth=35, gain=0.92),
   ])
   write_wav(OUT_DIR / "refuse.wav", refuse)
 
-  pre_alert = emo_chirp(860, 1480, 0.22, vibrato_hz=26, vibrato_depth=22, gain=0.88)
+  pre_alert = emo_chirp(880, 1620, 0.24, vibrato_hz=30, vibrato_depth=32, gain=0.92)
   write_wav(OUT_DIR / "pre_alert.wav", pre_alert)
 
-  prompt_low = emo_chirp(620, 500, 0.19, gain=0.84)
+  prompt_low = np.concatenate([
+    emo_chirp(960, 680, 0.10, gain=0.88),
+    silence(0.02),
+    emo_chirp(660, 460, 0.14, gain=0.88),
+  ])
   write_wav(OUT_DIR / "prompt_single_low.wav", prompt_low)
 
-  prompt_high = emo_chirp(1080, 1420, 0.17, gain=0.88)
+  prompt_high = np.concatenate([
+    emo_chirp(780, 1180, 0.09, gain=0.90),
+    silence(0.02),
+    emo_chirp(1160, 1640, 0.15, vibrato_hz=26, vibrato_depth=30, gain=0.94),
+  ])
   write_wav(OUT_DIR / "prompt_single_high.wav", prompt_high)
 
   # 2. Hybrid chirp + vocoded robotic spoken phrases for warnings & critical alerts

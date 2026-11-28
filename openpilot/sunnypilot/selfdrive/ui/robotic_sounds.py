@@ -73,9 +73,9 @@ def synth_emo_chirp(
   sr: int = 48000,
   vibrato_hz: float = 0.0,
   vibrato_depth: float = 0.0,
-  gain: float = 0.85,
+  gain: float = 0.92,
 ) -> np.ndarray:
-  """Synthesize a bright, bubbly EMO-style harmonic chirp in pure NumPy."""
+  """Synthesize a bright, bubbly, unmistakable EMO/R2-D2-style formant chirp in pure NumPy."""
   n = max(1, int(sr * duration))
   t = np.arange(n, dtype=np.float32) / sr
   p = t / max(duration, 1e-6)
@@ -85,12 +85,14 @@ def synth_emo_chirp(
     freq = freq + vibrato_depth * np.sin(2.0 * np.pi * vibrato_hz * t)
   phase = 2.0 * np.pi * np.cumsum(freq) / sr
   sig = (
-    0.66 * np.sin(phase)
-    + 0.24 * np.sin(2.0 * phase + 0.35)
-    + 0.10 * np.sin(3.0 * phase)
+    0.55 * np.sin(phase)
+    + 0.28 * np.sin(2.0 * phase + 0.35)
+    + 0.14 * np.sin(3.0 * phase + 0.7)
+    + 0.07 * np.sin(4.0 * phase)
   )
-  env = _adsr(n, sr, attack=min(0.012, duration * 0.2), release=min(0.045, duration * 0.35))
-  return np.clip(sig * env * gain, -0.98, 0.98).astype(np.float32)
+  env = _adsr(n, sr, attack=min(0.010, duration * 0.18), release=min(0.040, duration * 0.32))
+  out = np.tanh(sig * env * 1.45) * gain
+  return np.clip(out, -0.98, 0.98).astype(np.float32)
 
 
 def _sil(duration: float, sr: int = 48000) -> np.ndarray:
@@ -100,91 +102,103 @@ def _sil(duration: float, sr: int = 48000) -> np.ndarray:
 def build_procedural_sounds(sr: int = 48000) -> dict[int, np.ndarray]:
   """Build bubbly EMO chirps in pure NumPy (used for reactive chirps and guaranteed WAV fallback)."""
   return {
-    # Core alert fallbacks (in case WAV LFS files are unavailable on device)
+    # Core alert fallbacks (punchy, unmistakably robotic multi-syllable EMO trills)
     AudibleAlert.engage: np.concatenate([
-      synth_emo_chirp(660, 1020, 0.10, sr, gain=0.86),
-      _sil(0.025, sr),
-      synth_emo_chirp(1020, 1580, 0.18, sr, vibrato_hz=24, vibrato_depth=28, gain=0.90),
+      synth_emo_chirp(620, 980, 0.10, sr, gain=0.92),
+      _sil(0.02, sr),
+      synth_emo_chirp(920, 1340, 0.10, sr, gain=0.94),
+      _sil(0.02, sr),
+      synth_emo_chirp(1220, 1780, 0.18, sr, vibrato_hz=28, vibrato_depth=40, gain=0.96),
     ]),
     AudibleAlert.disengage: np.concatenate([
-      synth_emo_chirp(1080, 740, 0.12, sr, gain=0.82),
+      synth_emo_chirp(1240, 880, 0.12, sr, gain=0.90),
       _sil(0.025, sr),
-      synth_emo_chirp(700, 440, 0.18, sr, gain=0.80),
+      synth_emo_chirp(820, 480, 0.22, sr, vibrato_hz=18, vibrato_depth=22, gain=0.90),
     ]),
     AudibleAlert.refuse: np.concatenate([
-      synth_emo_chirp(480, 340, 0.11, sr, vibrato_hz=32, vibrato_depth=28, gain=0.85),
-      _sil(0.04, sr),
-      synth_emo_chirp(390, 270, 0.15, sr, vibrato_hz=32, vibrato_depth=28, gain=0.85),
+      synth_emo_chirp(520, 340, 0.12, sr, vibrato_hz=36, vibrato_depth=35, gain=0.92),
+      _sil(0.035, sr),
+      synth_emo_chirp(420, 260, 0.18, sr, vibrato_hz=36, vibrato_depth=35, gain=0.92),
     ]),
-    AudibleAlert.preAlert: synth_emo_chirp(860, 1480, 0.20, sr, vibrato_hz=26, vibrato_depth=22, gain=0.84),
-    AudibleAlertSP.promptSingleLow: synth_emo_chirp(620, 500, 0.18, sr, gain=0.80),
-    AudibleAlertSP.promptSingleHigh: synth_emo_chirp(1080, 1420, 0.16, sr, gain=0.84),
+    AudibleAlert.preAlert: synth_emo_chirp(880, 1620, 0.24, sr, vibrato_hz=30, vibrato_depth=32, gain=0.92),
+    AudibleAlertSP.promptSingleLow: np.concatenate([
+      synth_emo_chirp(960, 680, 0.10, sr, gain=0.88),
+      _sil(0.02, sr),
+      synth_emo_chirp(660, 460, 0.14, sr, gain=0.88),
+    ]),
+    AudibleAlertSP.promptSingleHigh: np.concatenate([
+      synth_emo_chirp(780, 1180, 0.09, sr, gain=0.90),
+      _sil(0.02, sr),
+      synth_emo_chirp(1160, 1640, 0.15, sr, vibrato_hz=26, vibrato_depth=30, gain=0.94),
+    ]),
     AudibleAlert.prompt: np.concatenate([
-      synth_emo_chirp(920, 1340, 0.11, sr, gain=0.88),
+      synth_emo_chirp(920, 1420, 0.12, sr, gain=0.92),
       _sil(0.03, sr),
-      synth_emo_chirp(1340, 1040, 0.16, sr, gain=0.86),
+      synth_emo_chirp(1380, 1020, 0.18, sr, gain=0.92),
     ]),
     AudibleAlert.promptRepeat: np.concatenate([
-      synth_emo_chirp(960, 1380, 0.11, sr, gain=0.88),
+      synth_emo_chirp(960, 1460, 0.12, sr, gain=0.92),
       _sil(0.03, sr),
-      synth_emo_chirp(1380, 1060, 0.15, sr, gain=0.86),
+      synth_emo_chirp(1420, 1060, 0.16, sr, gain=0.92),
       _sil(0.28, sr),
     ]),
     AudibleAlert.promptDistracted: np.concatenate([
-      synth_emo_chirp(840, 1280, 0.09, sr, gain=0.90),
+      synth_emo_chirp(860, 1340, 0.10, sr, gain=0.94),
       _sil(0.025, sr),
-      synth_emo_chirp(980, 1480, 0.12, sr, vibrato_hz=22, vibrato_depth=20, gain=0.90),
-      _sil(0.30, sr),
+      synth_emo_chirp(1020, 1580, 0.14, sr, vibrato_hz=26, vibrato_depth=28, gain=0.94),
+      _sil(0.28, sr),
     ]),
     AudibleAlert.warningSoft: np.concatenate([
-      synth_emo_chirp(1380, 1680, 0.10, sr, gain=0.94),
+      synth_emo_chirp(1380, 1740, 0.11, sr, gain=0.96),
       _sil(0.025, sr),
-      synth_emo_chirp(1680, 1260, 0.14, sr, gain=0.94),
+      synth_emo_chirp(1740, 1280, 0.15, sr, gain=0.96),
       _sil(0.22, sr),
     ]),
     AudibleAlert.warningImmediateSystem: np.concatenate([
-      synth_emo_chirp(1520, 1880, 0.09, sr, gain=0.96),
+      synth_emo_chirp(1480, 1860, 0.10, sr, gain=0.98),
       _sil(0.02, sr),
-      synth_emo_chirp(1520, 1880, 0.09, sr, gain=0.96),
-      _sil(0.02, sr),
-      synth_emo_chirp(1880, 1400, 0.12, sr, gain=0.96),
+      synth_emo_chirp(1860, 1380, 0.14, sr, gain=0.98),
       _sil(0.18, sr),
     ]),
     AudibleAlert.warningImmediateUser: np.concatenate([
-      synth_emo_chirp(1520, 1880, 0.09, sr, gain=0.96),
+      synth_emo_chirp(1540, 1920, 0.09, sr, gain=0.98),
       _sil(0.02, sr),
-      synth_emo_chirp(1520, 1880, 0.09, sr, gain=0.96),
+      synth_emo_chirp(1540, 1920, 0.09, sr, gain=0.98),
       _sil(0.02, sr),
-      synth_emo_chirp(1880, 1400, 0.12, sr, gain=0.96),
+      synth_emo_chirp(1920, 1420, 0.13, sr, gain=0.98),
       _sil(0.18, sr),
     ]),
-    # Reactive chirps for driving & user interactions
+    # Reactive chirps for driving & user interactions (clearly audible & bubbly)
     CHIRP_SPEED_UP: np.concatenate([
-      synth_emo_chirp(880, 1180, 0.075, sr, gain=0.72),
-      _sil(0.015, sr),
-      synth_emo_chirp(1180, 1520, 0.09, sr, gain=0.75),
+      synth_emo_chirp(860, 1240, 0.09, sr, gain=0.88),
+      _sil(0.018, sr),
+      synth_emo_chirp(1220, 1680, 0.12, sr, vibrato_hz=24, vibrato_depth=26, gain=0.92),
     ]),
     CHIRP_SPEED_DOWN: np.concatenate([
-      synth_emo_chirp(1220, 940, 0.075, sr, gain=0.70),
-      _sil(0.015, sr),
-      synth_emo_chirp(940, 680, 0.09, sr, gain=0.70),
+      synth_emo_chirp(1280, 920, 0.09, sr, gain=0.88),
+      _sil(0.018, sr),
+      synth_emo_chirp(920, 620, 0.12, sr, gain=0.88),
     ]),
     CHIRP_STARTLED: np.concatenate([
-      synth_emo_chirp(720, 1680, 0.11, sr, vibrato_hz=38, vibrato_depth=45, gain=0.82),
+      synth_emo_chirp(740, 1780, 0.13, sr, vibrato_hz=42, vibrato_depth=55, gain=0.94),
       _sil(0.02, sr),
-      synth_emo_chirp(1480, 980, 0.10, sr, gain=0.78),
+      synth_emo_chirp(1560, 980, 0.12, sr, gain=0.90),
     ]),
     CHIRP_BOOST: np.concatenate([
-      synth_emo_chirp(640, 1040, 0.07, sr, gain=0.76),
+      synth_emo_chirp(660, 1120, 0.08, sr, gain=0.90),
       _sil(0.015, sr),
-      synth_emo_chirp(1040, 1640, 0.13, sr, vibrato_hz=28, vibrato_depth=35, gain=0.80),
+      synth_emo_chirp(1100, 1760, 0.16, sr, vibrato_hz=30, vibrato_depth=40, gain=0.94),
     ]),
     CHIRP_BOOKMARK: np.concatenate([
-      synth_emo_chirp(980, 1380, 0.07, sr, gain=0.78),
+      synth_emo_chirp(980, 1440, 0.09, sr, gain=0.92),
       _sil(0.02, sr),
-      synth_emo_chirp(1240, 1720, 0.10, sr, vibrato_hz=24, vibrato_depth=25, gain=0.82),
+      synth_emo_chirp(1280, 1820, 0.14, sr, vibrato_hz=28, vibrato_depth=32, gain=0.94),
     ]),
-    CHIRP_BLINKER: synth_emo_chirp(920, 1180, 0.065, sr, gain=0.55),
+    CHIRP_BLINKER: np.concatenate([
+      synth_emo_chirp(920, 1260, 0.08, sr, gain=0.80),
+      _sil(0.015, sr),
+      synth_emo_chirp(1160, 1420, 0.08, sr, gain=0.80),
+    ]),
   }
 
 
@@ -231,6 +245,8 @@ class RoboticSoundPack:
     new_val = self._params.get_bool("MiciRoboticUI")
     changed = new_val != self.enabled
     self.enabled = new_val
+    if changed:
+      cloudlog.info(f"RoboticSoundPack enabled={self.enabled}")
     return changed
 
   def get_buffer(self, alert_id: int, default_sounds: dict[int, np.ndarray]) -> np.ndarray:
