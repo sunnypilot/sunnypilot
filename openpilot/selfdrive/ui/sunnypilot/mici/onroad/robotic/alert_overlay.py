@@ -10,7 +10,7 @@ import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.common.filter_simple import FirstOrderFilter
-from openpilot.selfdrive.ui.mici.onroad.alert_renderer import Alert, AlertRenderer
+from openpilot.selfdrive.ui.onroad.alert_renderer import Alert, get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.widgets.label import UnifiedLabel
@@ -23,7 +23,6 @@ class RoboticAlertOverlay:
 
   def __init__(self):
     dt = 1.0 / max(gui_app.target_fps, 1)
-    self._alert_source = AlertRenderer()
     self._prev_alert: Alert | None = None
     self._alpha_filter = FirstOrderFilter(0.0, 0.06, dt)
 
@@ -43,7 +42,7 @@ class RoboticAlertOverlay:
     )
 
   def get_alert(self) -> Alert | None:
-    alert = self._alert_source.get_alert(ui_state.sm)
+    alert = get_alert(ui_state.sm)
     if gui_app.sunnypilot_ui():
       ui_state.onroad_brightness_handle_alerts(ui_state, alert)
     return alert

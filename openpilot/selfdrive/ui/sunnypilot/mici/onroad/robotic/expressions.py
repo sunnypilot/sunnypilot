@@ -669,7 +669,9 @@ def snapshot_from_ui_state(ui_state, alert: Alert | None) -> DrivingSnapshot:
       pitch_rate = float(mv2.orientationRate.y[0])
       yaw_rate = float(mv2.orientationRate.z[0])
   if sm.valid.get("gyroscope"):
-    gv = sm["gyroscope"].gyro.v
+    gyro_msg = sm["gyroscope"]
+    gyro_which = gyro_msg.which()
+    gv = gyro_msg.gyroUncalibrated.v if gyro_which == "gyroUncalibrated" else (gyro_msg.gyro.v if gyro_which == "gyro" else ())
     if len(gv) >= 3:
       # Blend crisp high-rate gyro directly with model orientation rate
       pitch_rate = 0.5 * pitch_rate + 0.5 * float(gv[1]) if pitch_rate != 0.0 else float(gv[1])
