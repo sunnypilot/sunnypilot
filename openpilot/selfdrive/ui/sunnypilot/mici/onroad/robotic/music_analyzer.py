@@ -11,22 +11,47 @@ import math
 import numpy as np
 
 DEFAULT_SAMPLE_RATE = 16000
-FRAME_RATE = 20.0          # micd publishes 800 samples @ 16kHz = 50ms (20 Hz)
+FRAME_RATE = 20.0
 FFT_SIZE = 1024            # ~64ms analysis window
 NUM_BANDS = 12
 HISTORY_FRAMES = 50        # 2.5 seconds of flux/energy history @ 20 Hz
 
-# Software mic gain boost so moderate-volume car stereo music is cleanly analyzed on MICI MEMS mic
-MIC_GAIN = 6.0
+MIC_TARGET_RMS = 0.12
+MIC_MAX_GAIN = 6.0
+SOFT_KNEE = 0.7
 
 # Tempo autocorrelation lag bounds @ 20 Hz: 7..18 frames -> 67..171 BPM
 MIN_TEMPO_LAG = 7
 MAX_TEMPO_LAG = 18
 
-# Hysteresis thresholds for stable real-cabin music detection (rejects road noise & talking)
 ENTER_MUSIC_CONF = 0.44
 EXIT_MUSIC_CONF = 0.26
+ENTER_DWELL_S = 0.9
+ENTER_DWELL_NO_BEAT_S = 2.0
+EXIT_DWELL_S = 2.5
+HOLDOFF_S = 3.0
+
+BEAT_LOCK_PERIODS = 3
+BEAT_PERIOD_CV_TOLERANCE = 0.25
+BEAT_HISTORY = 32
+
+SYLLABIC_LOW_HZ = 3.0
+SYLLABIC_HIGH_HZ = 8.0
+SYLLABIC_FRAMES = 40
+
 MIN_ACTIVE_RMS = 0.0025    # pre-gain RMS (~ -52 dBFS)
+
+
+def _soft_limit(x: np.ndarray, knee: float = SOFT_KNEE) -> np.ndarray:
+  """Linear below `knee`, smoothly saturating above it. Unlike np.clip this adds no harmonics."""
+  ax = np.abs(x)
+  if not np.any(ax > knee):
+    return x.astype(np.float32)
+  out = x.astype(np.float32).copy()
+  over = ax > knee
+  span = 1.0 - knee
+  out[over] = np.sign(x[over]) * (knee + span * np.tanh((ax[over] - knee) / span))
+  return out
 
 
 @dataclass
@@ -34,21 +59,24 @@ class MusicState:
   is_music: bool = False
   confidence: float = 0.0
   beat_pulse: float = 0.0       # 0..1 sharp onset with smooth decay
-  groove_phase: float = 0.0     # radians advancing at estimated tempo
+  groove_phase: float = 0.0
   bpm: float = 116.0
   energy: float = 0.0           # 0..1 normalized musical loudness
   bands: tuple[float, ...] = field(default_factory=lambda: (0.0,) * NUM_BANDS)
+  beat_locked: bool = False
 
 
 class MusicAnalyzer:
   """Low-CPU pure-NumPy cabin music detector, beat tracker, and 12-band equalizer analyzer.
 
   Tuned for real car cabins (road/wind/HVAC rumble + conversation):
-    1. Software mic gain boost + per-bin adaptive spectral noise-floor subtraction
-    2. Harmonic peak prominence & spectral tonality (rejects broadband road/wind noise)
-    3. Musical bandwidth (bass + treble excess energy) + spectral frame stability (rejects speech)
-    4. Rhythmic tempo periodicity (spectral flux autocorrelation at 67-171 BPM)
-    5. Temporal continuity (rejects sporadic talking pauses)
+    1. Adaptive mic gain + soft limiting (never hard-clips the analysis buffer)
+    2. Per-bin adaptive spectral noise-floor subtraction
+    3. Harmonic peak prominence & spectral tonality (rejects broadband road/wind noise)
+    4. Musical bandwidth + spectral frame stability (rejects speech formants)
+    5. Rhythmic tempo periodicity (spectral flux autocorrelation at 67-171 BPM)
+    6. Syllabic 3-8 Hz envelope modulation as an explicit speech term
+    7. Dwell + holdoff + beat lock before claiming "music"
   """
 
   def __init__(self, sample_rate: int = DEFAULT_SAMPLE_RATE):
@@ -71,6 +99,14 @@ class MusicAnalyzer:
     self._active_hist: deque[float] = deque(maxlen=HISTORY_FRAMES)
     self._bass_flux_hist: deque[float] = deque(maxlen=20)
     self._stability_hist: deque[float] = deque(maxlen=20)
+    self._speech_env: deque[float] = deque(maxlen=SYLLABIC_FRAMES)
+    self._beat_onsets: deque[float] = deque(maxlen=BEAT_HISTORY)
+
+    self._t: float = 0.0
+    self._enter_timer: float = 0.0
+    self._exit_timer: float = 0.0
+    self._holdoff_until: float = 0.0
+    self._beat_locked: bool = False
 
     self._build_frequency_masks(sample_rate)
 
@@ -101,13 +137,14 @@ class MusicAnalyzer:
       bpm=self._bpm,
       energy=self._energy,
       bands=tuple(float(b) for b in self._bands),
+      beat_locked=self._beat_locked,
     )
 
   def step_visual_decay(self, dt: float) -> MusicState:
     """Advance smooth 60 FPS groove phase and beat decay between 20 Hz audio chunks."""
     if self._is_music:
-      rad_per_sec = (self._bpm / 60.0) * math.pi
-      self._groove_phase = (self._groove_phase + rad_per_sec * dt) % (math.tau * 4.0)
+      rad_per_sec = (self._bpm / 60.0) * math.tau
+      self._groove_phase = (self._groove_phase + rad_per_sec * dt) % math.tau
     decay = math.exp(-dt * 7.5)
     self._beat_pulse *= decay
     if not self._is_music:
@@ -129,16 +166,23 @@ class MusicAnalyzer:
     if n == 0:
       return self.state
 
-    # Apply software mic gain so quiet/moderate cabin music has strong dynamic range
-    boosted = np.clip(samples * MIC_GAIN, -1.0, 1.0)
+    dt = 1.0 / FRAME_RATE
+    self._t += dt
+
+    raw_rms = float(np.sqrt(np.mean(samples * samples)))
+
+    if raw_rms > 1e-6:
+      mic_gain = float(np.clip(MIC_TARGET_RMS / raw_rms, 1.0, MIC_MAX_GAIN))
+    else:
+      mic_gain = MIC_MAX_GAIN
+    boosted = _soft_limit(samples * mic_gain)
+
     if n >= FFT_SIZE:
       self._ring[:] = boosted[-FFT_SIZE:]
     else:
       self._ring[:-n] = self._ring[n:]
       self._ring[-n:] = boosted
 
-    # Check raw (pre-gain) RMS against minimal mic silence floor
-    raw_rms = float(np.sqrt(np.mean(samples * samples)))
     rms = float(np.sqrt(np.mean(self._ring * self._ring)))
 
     # FFT magnitude & power spectrum
@@ -185,7 +229,8 @@ class MusicAnalyzer:
     treble_ratio = float(np.sum(power[self._treble_mask])) / total_p
     non_speech_ratio = bass_ratio + treble_ratio
     bandwidth_score = float(np.clip(non_speech_ratio / 0.24, 0.0, 1.0))
-    if speech_ratio > 0.82 and bass_ratio < 0.09 and treble_ratio < 0.06:
+    narrowband_speech = speech_ratio > 0.82 and bass_ratio < 0.09 and treble_ratio < 0.06
+    if narrowband_speech:
       bandwidth_score *= 0.20
 
     # 3. Spectral harmonic stability (sustained musical chords/notes vs shifting speech formants)
@@ -230,41 +275,81 @@ class MusicAnalyzer:
           est_bpm = (60.0 * FRAME_RATE) / best_lag
           self._bpm = 0.88 * self._bpm + 0.12 * float(np.clip(est_bpm, 72.0, 172.0))
 
-    # 5. Temporal continuity (music is continuous; talking has inter-word/sentence silences)
+    beat_onset = False
+    if len(self._bass_flux_hist) >= 6:
+      bf_mean = float(np.mean(self._bass_flux_hist))
+      bf_std = float(np.std(self._bass_flux_hist)) + 1e-6
+      if bass_flux > bf_mean + 0.85 * bf_std and bass_flux > 0.008:
+        beat_onset = True
+        strength = float(np.clip((bass_flux - bf_mean) / (2.0 * bf_std), 0.45, 1.0))
+        if self._is_music:
+          self._beat_pulse = max(self._beat_pulse, strength)
+        self._beat_onsets.append(self._t)
+
+    self._beat_locked = False
+    if len(self._beat_onsets) >= BEAT_LOCK_PERIODS:
+      recent = np.array(list(self._beat_onsets)[-BEAT_LOCK_PERIODS:], dtype=np.float32)
+      periods = np.diff(recent)
+      if periods.size and float(periods.mean()) > 1e-3:
+        cv = float(periods.std() / periods.mean())
+        self._beat_locked = cv <= BEAT_PERIOD_CV_TOLERANCE
+        if self._beat_locked and beat_onset and self._is_music:
+          self._groove_phase = 0.0
+
+    speech_band = float(np.sqrt(np.sum(power[self._speech_mask]) + 1e-12))
+    self._speech_env.append(speech_band)
+    syllabic_score = 0.0
+    if len(self._speech_env) >= SYLLABIC_FRAMES:
+      env = np.array(self._speech_env, dtype=np.float32)
+      env = env - float(env.mean())
+      if float(np.abs(env).sum()) > 1e-9:
+        env_spec = np.abs(np.fft.rfft(env * np.hanning(env.size)))
+        env_freqs = np.fft.rfftfreq(env.size, d=1.0 / FRAME_RATE)
+        band = (env_freqs >= SYLLABIC_LOW_HZ) & (env_freqs <= SYLLABIC_HIGH_HZ)
+        total_env = float(env_spec.sum()) + 1e-9
+        ratio = float(env_spec[band].sum()) / total_env
+        syllabic_score = float(np.clip((ratio - 0.20) / 0.45, 0.0, 1.0))
+
+    speech_likeness = max(syllabic_score, 0.75 if narrowband_speech else 0.0)
+
     continuity = float(np.mean(self._active_hist)) if self._active_hist else 0.0
     continuity_score = float(np.clip((continuity - 0.48) / 0.40, 0.0, 1.0))
 
     # Combine features: accepts both rhythmic pop/EDM/hip-hop AND harmonic acoustic/chill music,
-    # while rejecting flat road noise (low tonality) and narrowband/intermittent talking.
     if not above_floor:
       frame_score = 0.0
     else:
       musical_drive = max(rhythm_score, 0.72 * stability_score)
       frame_score = (
-        0.28 * tonality_score
-        + 0.26 * bandwidth_score
-        + 0.28 * musical_drive
-        + 0.18 * continuity_score
+        0.26 * tonality_score
+        + 0.24 * bandwidth_score
+        + 0.26 * musical_drive
+        + 0.16 * continuity_score
+        - 0.22 * speech_likeness
       )
+      frame_score = float(np.clip(frame_score, 0.0, 1.0))
       if tonality_score < 0.24 or bandwidth_score < 0.22:
         frame_score *= 0.25
 
-    # Smooth confidence with hysteresis (~1.2s attack, ~2.0s release @ 20 Hz)
     alpha = 0.075 if frame_score > self._confidence else 0.035
     self._confidence = (1.0 - alpha) * self._confidence + alpha * frame_score
 
-    if not self._is_music and self._confidence >= ENTER_MUSIC_CONF:
-      self._is_music = True
-    elif self._is_music and self._confidence <= EXIT_MUSIC_CONF:
-      self._is_music = False
-
-    # Beat onset pulse (bass + overall flux spike above rolling mean)
-    if self._is_music and len(self._bass_flux_hist) >= 6:
-      bf_mean = float(np.mean(self._bass_flux_hist))
-      bf_std = float(np.std(self._bass_flux_hist)) + 1e-6
-      if bass_flux > bf_mean + 0.85 * bf_std and bass_flux > 0.008:
-        strength = float(np.clip((bass_flux - bf_mean) / (2.0 * bf_std), 0.45, 1.0))
-        self._beat_pulse = max(self._beat_pulse, strength)
+    if self._is_music:
+      self._exit_timer = self._exit_timer + dt if self._confidence <= EXIT_MUSIC_CONF else 0.0
+      if self._exit_timer >= EXIT_DWELL_S:
+        self._is_music = False
+        self._exit_timer = 0.0
+        self._enter_timer = 0.0
+        self._holdoff_until = self._t + HOLDOFF_S
+    elif self._t >= self._holdoff_until:
+      confident = self._confidence >= ENTER_MUSIC_CONF
+      eligible = confident and (self._beat_locked or self._confidence >= ENTER_MUSIC_CONF + 0.12)
+      self._enter_timer = self._enter_timer + dt if eligible else 0.0
+      required = ENTER_DWELL_S if self._beat_locked else ENTER_DWELL_NO_BEAT_S
+      if self._enter_timer >= required:
+        self._is_music = True
+        self._enter_timer = 0.0
+        self._exit_timer = 0.0
 
     # Normalized energy & 12-band equalizer bars
     self._energy = float(np.clip(rms / 0.35, 0.0, 1.0))

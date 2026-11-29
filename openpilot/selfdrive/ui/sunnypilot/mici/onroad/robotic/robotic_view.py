@@ -43,7 +43,7 @@ class RoboticOnroadView(Widget):
     super().__init__()
     self._bookmark_callback = bookmark_callback
 
-    self._mood_engine = RoboticMoodEngine()
+    self._mood_engine = RoboticMoodEngine(params=getattr(ui_state, "params", None))
     self._face_renderer = ProceduralFaceRenderer()
     self._speed_renderer = SpeedArcRenderer()
     self._alert_overlay = RoboticAlertOverlay()

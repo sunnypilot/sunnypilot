@@ -27,10 +27,10 @@ class ProceduralFaceRenderer:
     # Bubbly spring-overshoot filters for juicy EMO-style squash-and-stretch motion
     self._w = BounceFilter(104.0, 0.065, dt, bounce=4.2)
     self._h = BounceFilter(112.0, 0.065, dt, bounce=4.2)
-    self._gaze_x = BounceFilter(0.0, 0.075, dt, bounce=3.4)
-    self._gaze_y = BounceFilter(0.0, 0.075, dt, bounce=3.0)
+    self._gaze_x = BounceFilter(0.0, 0.050, dt, bounce=3.4)
+    self._gaze_y = BounceFilter(0.0, 0.055, dt, bounce=3.0)
     self._bounce_y = BounceFilter(0.0, 0.055, dt, bounce=4.4)
-    self._tilt_y = BounceFilter(0.0, 0.075, dt, bounce=3.2)
+    self._tilt_y = BounceFilter(0.0, 0.095, dt, bounce=3.2)
     self._scale_x = BounceFilter(1.0, 0.055, dt, bounce=4.5)
     self._scale_y = BounceFilter(1.0, 0.055, dt, bounce=4.5)
     self._squish = BounceFilter(0.0, 0.075, dt, bounce=3.6)
@@ -67,7 +67,7 @@ class ProceduralFaceRenderer:
     bounce_y = self._bounce_y.update(target.bounce_y)
     tilt_y = self._tilt_y.update(target.tilt_y)
     squish = max(-1.0, min(1.0, self._squish.update(target.squish_force)))
-    pitch_y = self._pitch_y.update(target.pitch_offset_y)
+    self._pitch_y.update(target.pitch_offset_y)
     squish_abs = abs(squish)
 
     r = max(0, min(255, int(self._r.update(target.color[0]))))
@@ -255,7 +255,8 @@ class ProceduralFaceRenderer:
     # Glossy dual specular catchlights (centered-dynamic so eyes never appear stuck staring at top-left)
     glint_dx = gaze_x * 0.16 + math.sin(t * 3.0) * 1.8
     glint_dy = gaze_y * 0.14 + math.cos(t * 2.4) * 1.4
-    hi_col = rl.Color(255, 255, 255, int(105 * alpha))
+    glint_fade = 0.30 + 0.70 * visible_frac
+    hi_col = rl.Color(255, 255, 255, int(105 * alpha * glint_fade))
     rl.draw_rectangle_rounded(
       rl.Rectangle(cx - w * 0.14 + glint_dx, cy - h * 0.30 + glint_dy, w * 0.28, h * 0.16),
       0.90,
@@ -266,7 +267,7 @@ class ProceduralFaceRenderer:
       int(cx + w * 0.18 + glint_dx * 0.6),
       int(cy + h * 0.22 + glint_dy * 0.6),
       max(3.5, min(w, h) * 0.055),
-      rl.Color(255, 255, 255, int(75 * alpha)),
+      rl.Color(255, 255, 255, int(75 * alpha * glint_fade)),
     )
 
     # Sparkle glint inside eyes during sharp acceleration boost
