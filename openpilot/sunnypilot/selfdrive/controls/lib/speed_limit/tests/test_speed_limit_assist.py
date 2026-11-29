@@ -81,12 +81,8 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
   def reset_state(self):
     self.sla.state = SpeedLimitAssistState.disabled
     self.sla.frame = -1
-    self.sla.last_op_engaged_frame = 0
-    self.sla.op_engaged = False
-    self.sla.op_engaged_prev = False
     self.sla._speed_limit = 0.
     self.sla.speed_limit_prev = 0.
-    self.sla.last_valid_speed_limit_offsetted = 0.
     self.sla._distance = 0.
     self.events_sp.clear()
 
@@ -264,7 +260,6 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
 
     for state in test_states:
       self.sla.state = state
-      self.sla.op_engaged = True
 
       initial_state = state
 
