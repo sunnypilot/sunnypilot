@@ -51,6 +51,7 @@ class StatLog:
   def _send(self, metric: str) -> None:
     if os.getpid() != self.pid:
       self.connect()
+    assert self.sock is not None
 
     try:
       self.sock.send_string(metric, zmq.NOBLOCK)
@@ -126,7 +127,7 @@ def main() -> NoReturn:
       res += f",{k}={str(v)}"
     res += " "
 
-    if isinstance(value, float):
+    if not isinstance(value, dict):
       value = {'value': value}
 
     for k, v in value.items():
