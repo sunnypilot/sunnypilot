@@ -2,23 +2,32 @@ from openpilot.cereal import log
 
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
+from openpilot.sunnypilot.selfdrive.car.toyota_follow_distance import factory_follow_distance_configured, uses_factory_follow_distance
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+
+
+class _PersonalitySetting(BigMultiParamToggle):
+  def _handle_mouse_release(self, mouse_pos: MousePos) -> None:
+    # Read live CarParams in case fingerprinting finished since the UI refreshed.
+    if not factory_follow_distance_configured(ui_state.params):
+      super()._handle_mouse_release(mouse_pos)
 
 
 class DrivingLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
 
-    self._personality_toggle = BigMultiParamToggle("driving personality", "LongitudinalPersonality", ["aggressive", "standard", "relaxed"],
+    self._personality_toggle = _PersonalitySetting("driving personality", "LongitudinalPersonality", ["aggressive", "standard", "relaxed"],
                                                    description="Standard is recommended.\n" +
                                                                "Aggressive follows closer, with firmer gas and braking.\n" +
                                                                "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
+    self._personality_toggle.set_enabled(lambda: not uses_factory_follow_distance(ui_state.CP))
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",

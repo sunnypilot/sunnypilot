@@ -30,6 +30,11 @@ sections:
       label: Relaxed
     enablement:
     - $ref: '#/macros/longitudinal'
+    - type: not
+      condition:
+        type: capability
+        field: factory_follow_distance
+        equals: true
   - key: AccelBoostSP
     widget: toggle
     title: Acceleration Boost

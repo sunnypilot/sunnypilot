@@ -1,4 +1,5 @@
 from openpilot.cereal import log
+from openpilot.sunnypilot.selfdrive.car.toyota_follow_distance import factory_follow_distance_configured, uses_factory_follow_distance
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
@@ -163,7 +164,7 @@ class TogglesLayout(Widget):
     self._initial_cruise_speed.action_item.refresh()
 
     if ui_state.CP is not None:
-      self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control)
+      self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control and not uses_factory_follow_distance(ui_state.CP))
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
@@ -187,4 +188,5 @@ class TogglesLayout(Widget):
       self._params.put_bool("OnroadCycleRequested", True, block=True)
 
   def _set_longitudinal_personality(self, button_index: int):
-    self._params.put("LongitudinalPersonality", button_index, block=True)
+    if not factory_follow_distance_configured(self._params):
+      self._params.put("LongitudinalPersonality", button_index, block=True)

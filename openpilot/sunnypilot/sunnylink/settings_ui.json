@@ -617,6 +617,14 @@
                   "type": "capability",
                   "field": "has_longitudinal_control",
                   "equals": true
+                },
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "capability",
+                    "field": "factory_follow_distance",
+                    "equals": true
+                  }
                 }
               ]
             },

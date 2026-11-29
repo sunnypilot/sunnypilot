@@ -30,6 +30,7 @@ from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
+from openpilot.sunnypilot.selfdrive.car.toyota_follow_distance import uses_factory_follow_distance
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -139,12 +140,18 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
-    self.personality = get_sanitize_int_param(
-      "LongitudinalPersonality",
-      min(log.LongitudinalPersonality.schema.enumerants.values()),
-      max(log.LongitudinalPersonality.schema.enumerants.values()),
-      self.params
-    )
+    self.factory_follow_distance = uses_factory_follow_distance(self.CP)
+    if self.factory_follow_distance:
+      personality = self.params.get("LongitudinalPersonality", return_default=True)
+      self.personality = personality if personality in LONGITUDINAL_PERSONALITY_MAP else log.LongitudinalPersonality.standard
+    else:
+      self.personality = get_sanitize_int_param(
+        "LongitudinalPersonality",
+        min(log.LongitudinalPersonality.schema.enumerants.values()),
+        max(log.LongitudinalPersonality.schema.enumerants.values()),
+        self.params
+      )
+    self.factory_personality = self.personality
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -187,6 +194,11 @@ class SelfdriveD:
 
     self.events.clear()
     self.events_sp.clear()
+    if self.factory_follow_distance:
+      personality = self.factory_personality
+      if self.initialized and personality != self.personality:
+        self.events.add(EventName.personalityChanged)
+      self.personality = personality
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -520,7 +532,7 @@ class SelfdriveD:
       self.events.remove(EventName.canBusMissing)
 
     # Decrement personality on distance button press
-    if self.CP.openpilotLongitudinalControl:
+    if self.CP.openpilotLongitudinalControl and not self.factory_follow_distance:
       if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
         self.personality = (self.personality - 1) % 3
         self.params.put('LongitudinalPersonality', self.personality)
@@ -667,7 +679,11 @@ class SelfdriveD:
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+      personality = self.params.get("LongitudinalPersonality", return_default=True)
+      if not self.factory_follow_distance:
+        self.personality = personality
+      elif personality in LONGITUDINAL_PERSONALITY_MAP:
+        self.factory_personality = personality
 
       self.mads.read_params()
       time.sleep(0.1)

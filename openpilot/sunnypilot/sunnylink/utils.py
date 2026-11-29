@@ -4,6 +4,7 @@ import json
 from openpilot.sunnypilot.sunnylink.api import SunnylinkApi, UNREGISTERED_SUNNYLINK_DONGLE_ID
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.version import is_prebuilt
+from openpilot.sunnypilot.selfdrive.car.toyota_follow_distance import factory_follow_distance_configured
 
 
 def get_sunnylink_status(params=None) -> tuple[bool, bool, bool]:
@@ -89,6 +90,8 @@ def _to_bytes(param: bytes, param_type: ParamKeyType) -> bytes | None:
 def save_param_from_base64_encoded_string(param_name: str, base64_encoded_data: str, is_compressed=False) -> None:
   """Save a parameter from bytes. Overwrites the parameter if it already exists."""
   params = Params()
+  if param_name == "LongitudinalPersonality" and factory_follow_distance_configured(params):
+    raise ValueError("Driving personality is set by the factory following distance")
   # Find real param name (with correct casing)
   param_type = params.get_type(param_name)
   value = base64.b64decode(base64_encoded_data)

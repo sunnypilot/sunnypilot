@@ -16,6 +16,7 @@ from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
+from openpilot.sunnypilot.selfdrive.car.toyota_follow_distance import uses_factory_follow_distance
 
 
 # Wire-protocol version for the capabilities payload. Bump on breaking changes
@@ -45,6 +46,7 @@ CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "factory_follow_distance",
   "custom_model_active",
 )
 
@@ -69,6 +71,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
   "toyota_tss2": "Toyota TSS2 platform",
+  "factory_follow_distance": "Driving personality is set by the factory following distance",
   "custom_model_active": "Non-Default model selected",
 }
 
@@ -89,6 +92,7 @@ CAR_CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "factory_follow_distance",
 )
 
 # Explicit defaults for non-boolean capability fields
@@ -198,6 +202,7 @@ def generate_capabilities(params: Params | None = None) -> dict:
       caps["pcm_cruise"] = bool(CP.pcmCruise)
       # Generic SnG fallback. Brand-specific opaque flags below override.
       caps["has_stop_and_go"] = bool(CP.openpilotLongitudinalControl)
+      caps["factory_follow_distance"] = uses_factory_follow_distance(CP)
     except Exception:
       CP = None
       cloudlog.exception("capabilities: failed to deserialize CarParamsPersistent")
