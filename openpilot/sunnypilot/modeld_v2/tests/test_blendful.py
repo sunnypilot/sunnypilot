@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, DK_RATE, MAX_ADDED_LAT_ACCEL
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -95,7 +95,7 @@ class TestBlendful(OpenpilotTestCase):
       p = 0.9 - 0.02 * i
       self.bf.update(frame(center=0.3, plan=-0.02 * i, probs=(p, p)), 20.0, True, 0.0)
       if self.bf.trust < trust:
-        assert abs(self.bf.dk) <= abs(dk) + 1e-12
+        assert abs(self.bf.dk - dk) <= DK_RATE * DT_MDL + 1e-12
 
   def test_toggle_off_returns_zero_and_resets(self):
     drive(self.bf, 5.0, center=0.5)
@@ -110,3 +110,48 @@ class TestBlendful(OpenpilotTestCase):
     assert self.bf.trust == 0.0
     assert abs(out[0]) < abs(start)
     assert abs(out[-1]) < 1e-6
+
+  def test_trust_fall_allows_sign_reversal(self):
+    drive(self.bf, 5.0, center=0.4)
+    assert self.bf.dk > 0
+    # Keep trust falling every frame while the lane moves to the other side. The old sign-preserving clip pinned dk at 0.
+    for i in range(300):
+      p = max(0.45, 0.9 - 0.0015 * i)
+      self.bf.update(frame(center=-0.4, probs=(p, p)), 20.0, True, 0.0)
+    assert self.bf.dk < 0
+
+  def test_curve_gate_opens_on_lane_curvature(self):
+    # The model under-reads the curve: lane lines curve, model_curvature stays 0.
+    for _ in range(400):
+      self.bf.update(frame(k=0.003, center=0.2), 25.0, True, 0.0)
+    assert self.bf.curve_gate > 0.9
+    assert self.bf.plan_share >= 0.6
+
+    straight = Blendful()
+    for _ in range(400):
+      straight.update(frame(), 25.0, True, 0.0)
+    assert straight.curve_gate < 0.05
+
+  def test_trust_recovers_faster_in_curves(self):
+    curve, straight = Blendful(), Blendful()
+    for bf, k in ((curve, 0.004), (straight, 0.0)):
+      drive(bf, 2.0, v=25.0, k=k)
+      bf.trust = 0.0
+      for _ in range(30):
+        bf.update(frame(k=k), 25.0, True, k)
+    assert curve.curve_gate > 0.9 and straight.curve_gate < 0.05
+    assert curve.trust > straight.trust + 0.1
+
+  def test_maneuver_gate_holds_extra_share(self):
+    drive(self.bf, 5.0, k=0.003, center=0.2)
+    self.bf.usual_offset.x = -0.2
+    self.bf.usual_offset.initialized = True
+    for _ in range(20):
+      self.bf.update(frame(k=0.003, center=0.2, plan=1.2), 25.0, True, 0.003)
+    assert self.bf.maneuver_free < 0.1
+    assert self.bf.plan_share < 0.55
+
+  def test_added_curvature_is_capped(self):
+    self.bf.curvature = 1.0
+    self.bf.update(frame(), 30.0, True, 0.0)
+    assert abs(self.bf.curvature) <= MAX_ADDED_LAT_ACCEL / 30.0 ** 2 + 1e-9
