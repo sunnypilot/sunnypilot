@@ -120,10 +120,10 @@ class BluetoothManager:
     self._conn = open_dbus_connection(bus="SYSTEM")
     try:
       while not self._exit:
+        self._tick() # tick before reconcile so the first tick is not delayed by a slow bluetoothd
         if time.monotonic() - self._last_reconcile >= RECONCILE_PERIOD:
           self._last_reconcile = time.monotonic()
           self._reconcile()
-        self._tick()
         self._wait_and_dispatch()
     finally:
       try:
