@@ -1,3 +1,8 @@
+sunnypilot Version 2026.002.004 (2026-11-29)
+========================
+* What's Changed
+  * bug: camera offset migration from old branches by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2127
+
 sunnypilot Version 2026.002.003 (2026-11-19)
 ========================
 * What's Changed
