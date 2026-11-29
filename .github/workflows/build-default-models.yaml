@@ -185,7 +185,7 @@ jobs:
           import sys
           from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
           s,y,u,sz = get_nv12_info(int(sys.argv[1]), int(sys.argv[2]))
-          print(f'{s},{y},{u},{sz}')
+          print(f'{s},{y},{u},{s*(y+u)}')
           " $CAM_W $CAM_H)
             WARP_PKL="${MODELS_DIR}/big_driving_warp_${res}_tinygrad.pkl"
             python3 tinygrad_repo/test/mockgpu/usb_server.py env PYTHONPATH="$PYTHONPATH" ${CHESTNUT_TG_FLAGS} python3 "${COMPILER}/compile_warp.py" \
