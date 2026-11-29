@@ -18,6 +18,12 @@ MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
+CURVE_ACCEL = (0.3, 0.9)  # m/s^2, lane curvature lateral accel for full curve authority
+PLAN_SHARE_CURVE = 0.65  # plan y share at full curve authority; straights keep the 0.3-0.5 ramp
+MANEUVER_OFFSET = (0.55, 0.75)  # m, |plan offset from usual| where extra curve authority is withheld
+TRUST_RISE = (1.5, 0.6)  # s, trust recovery time on straights and in curves
+MAX_ADDED_LAT_ACCEL = 1.0  # m/s^2, cap on Blendful's own curvature contribution
+DK_RATE = 1e-3  # 1/(m*s), max dk change per second while trust falls
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -38,6 +44,10 @@ class Blendful:
     self.model_curvature = 0.0
     self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
+    self.lane_curvature = 0.0
+    self.curve_gate = 0.0
+    self.maneuver_free = 1.0
+    self.plan_share = 0.0
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
     self.l_prob = self.r_prob = 0.0
@@ -53,11 +63,14 @@ class Blendful:
       self.lane_width.initialized = False
       self.going_around = False
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
-    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
+    curve_lat_accel = max(abs(model_curvature), abs(self.lane_curvature)) * v_ego ** 2
+    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(curve_lat_accel, [0.18, 0.53], [0.5, 0.0]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
+    cap = MAX_ADDED_LAT_ACCEL / max(v_ego, 1.0) ** 2
+    self.curvature = float(np.clip(self.curvature, -cap, cap))
     return self.curvature
 
   def _target(self, model_output: dict[str, np.ndarray], v_ego: float, model_curvature: float) -> float:
@@ -105,12 +118,6 @@ class Blendful:
     center = (r_var * (lines[1, win] + half_width) + l_var * (lines[2, win] - half_width)) / (l_var + r_var)
     weight = 1.0 / (l_var * r_var / (l_var + r_var) + POINT_STD ** 2)
 
-    # Fit curvature to place the plant in center: e ~ dk x^2 / 2
-    plan_x = np.interp(x, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
-    plan_share = np.interp(abs(model_curvature) * lookahead ** 2 / 2, [0.5, 2.0], [0.3, 0.5]) # up to 50% plan y vs curvature parabola in sharp curves
-    error = np.clip(center - ((1 - plan_share) * model_curvature * x ** 2 / 2 + plan_share * plan_x), -1.0, 1.0)
-    dk = 2.0 * np.sum(weight * error * x ** 2) / np.sum(weight * x ** 4)
-
     # A model planning to end up further from its usual spot in the lane than the plant is now is likely going around something
     hw_now = np.clip(lines[2, 0] - lines[1, 0], *LANE_WIDTH_CLIP) / 2 if l_prob * r_prob > 0.5 else self.lane_width.x / 2
     center_now = (l_prob * (lines[1, 0] + hw_now) + r_prob * (lines[2, 0] - hw_now)) / (l_prob + r_prob)
@@ -133,13 +140,29 @@ class Blendful:
     self.usual_offset.update_alpha(20.0 if self.going_around else 10.0)
     self.usual_offset.update(offset)
 
+    # Curves seen by the lane fit, not only by the model's own curvature (which can under-read a curve it is cutting).
+    self.lane_curvature = float(lane_curvature)
+    self.curve_gate = float(np.interp(abs(lane_curvature) * v_ego ** 2, CURVE_ACCEL, [0.0, 1.0]))
+    # Hold the extra curve authority while the model is settled in its lane. A large deviation from its usual spot is a maneuver.
+    self.maneuver_free = 0.0 if self.going_around else float(np.interp(abs(offset - usual), MANEUVER_OFFSET, [1.0, 0.0]))
+
+    # Fit curvature to place the plant in center: e ~ dk x^2 / 2
+    plan_x = np.interp(x, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
+    base_share = np.interp(abs(model_curvature) * lookahead ** 2 / 2, [0.5, 2.0], [0.3, 0.5])  # up to 50% plan y vs curvature parabola in sharp curves
+    self.plan_share = base_share + (PLAN_SHARE_CURVE - base_share) * self.curve_gate * self.maneuver_free
+    error = np.clip(center - ((1 - self.plan_share) * model_curvature * x ** 2 / 2 + self.plan_share * plan_x), -1.0, 1.0)
+    dk = 2.0 * np.sum(weight * error * x ** 2) / np.sum(weight * x ** 4)
+
     if inside_curve:
       lane_trust *= np.interp(abs(offset) - abs(center_now) - 0.25 * abs(model_curvature) * lookahead ** 2 / 2, (0.5, 1.0), [1.0, 0.0])
     else:
       lane_trust *= np.interp(swerve, (YIELD[0] / 2, YIELD[0]), [1.0, 0.0]) if self.going_around else np.interp(away, YIELD, [1.0, 0.0])
 
+    # While trust falls, move dk at a bounded rate instead of clipping it to its previous sign. The old clip could pin dk at
+    # zero and block a needed correction or sign reversal (seen as 1.5 s dead spots in sharp curves).
     if lane_trust < self.trust:
-      dk = float(np.clip(dk, min(self.dk, 0.0), max(self.dk, 0.0)))
-    self.trust = lane_trust if lane_trust < self.trust else self.trust + (lane_trust - self.trust) * DT_MDL / (1.5 + DT_MDL)
+      dk = self.dk + float(np.clip(dk - self.dk, -DK_RATE * DT_MDL, DK_RATE * DT_MDL))
+    trust_tau = TRUST_RISE[0] + (TRUST_RISE[1] - TRUST_RISE[0]) * self.curve_gate
+    self.trust = lane_trust if lane_trust < self.trust else self.trust + (lane_trust - self.trust) * DT_MDL / (trust_tau + DT_MDL)
     self.dk = dk
     return float(self.trust * dk)
