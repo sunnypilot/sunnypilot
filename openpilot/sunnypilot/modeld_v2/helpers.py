@@ -20,6 +20,7 @@ import mmap
 import os
 import pickle
 import struct
+from typing import Any
 
 MAGIC = b"SPTGPLN1"
 ALIGNMENT = 256
@@ -334,11 +335,13 @@ class PlainJit(_Jit):
                                        _dtype(spec["dtype"])) for slot, spec in inputs.items()}
     input_uops = tuple(stand_ins.get(slot, next(iter(stand_ins.values()), None)) for slot in range(max(stand_ins, default=-1) + 1))
     takes_inputs = "input_uops" in inspect.signature(jit.compile_linear).parameters
-    linear = jit.compile_linear(UOp(Ops.LINEAR, src=tuple(calls)), beam=0, cache=False, **({"input_uops": input_uops} if takes_inputs else {}))
+    compile_kwargs: dict[str, Any] = {"input_uops": input_uops} if takes_inputs else {}
+    linear = jit.compile_linear(UOp(Ops.LINEAR, src=tuple(calls)), beam=0, cache=False, **compile_kwargs)
 
     returned = [Tensor(argument(t)).reshape(tuple(t["shape"])) for t in header["returns"]["tensors"]]
     ret = {"NoneType": None, "Tensor": returned[0] if returned else None, "tuple": tuple(returned), "list": returned}[header["returns"]["kind"]]
-    captured = jit.CapturedJit(ret, linear, header["input_names"], []) if takes_inputs else jit.CapturedJit(ret, linear, (), header["input_names"], [], {})
+    captured_args: tuple[Any, ...] = (ret, linear, header["input_names"], []) if takes_inputs else (ret, linear, (), header["input_names"], [], {})
+    captured = jit.CapturedJit(*captured_args)
     super().__init__(captured, header["input_names"], buffers)
 
     if not verify or not (check := header.get("check")):
