@@ -22,19 +22,24 @@ from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import Lat
 from openpilot.sunnypilot.selfdrive.controls.lib.pidd import LatControlPidd, pidd_selected
 
 
-PATH_CURVATURE_LOOKAHEAD_SLICE = slice(2, 11)  # ~0.04s to ~1.0s lookahead in T_IDXS
+PATH_CURVATURE_PREVIEW_START = 15.0  # m ahead of the car
+PATH_CURVATURE_PREVIEW_END = 45.0  # m ahead of the car
 PATH_CURVATURE_MIN_SPEED = 1.0  # m/s
 
 
 def path_curvature_ahead(model_v2) -> float:
-  vx = model_v2.velocity.x
-  oz = model_v2.orientationRate.z
-  if len(vx) < 11 or len(oz) < 11 or vx[0] < PATH_CURVATURE_MIN_SPEED:
+  vx = np.asarray(model_v2.velocity.x, dtype=np.float64)
+  if len(vx) < 3 or vx[0] < PATH_CURVATURE_MIN_SPEED:
     return 0.0
 
-  vx_arr = np.maximum(np.asarray(vx, dtype=np.float64)[PATH_CURVATURE_LOOKAHEAD_SLICE], PATH_CURVATURE_MIN_SPEED)
-  oz_arr = np.asarray(oz, dtype=np.float64)[PATH_CURVATURE_LOOKAHEAD_SLICE]
-  return float(np.mean(oz_arr / vx_arr))
+  # averaged over a fixed distance ahead, so the preview does not shrink with speed
+  position = model_v2.position
+  distance = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(position.x), np.diff(position.y)))])
+  start = min(int(np.searchsorted(distance, PATH_CURVATURE_PREVIEW_START)), len(distance) - 1)
+  end = min(max(int(np.searchsorted(distance, PATH_CURVATURE_PREVIEW_END)), start + 1), len(distance))
+
+  oz = np.asarray(model_v2.orientationRate.z, dtype=np.float64)[start:end]
+  return float(np.mean(oz / np.maximum(vx[start:end], PATH_CURVATURE_MIN_SPEED)))
 
 
 class ControlsExt(ModelStateBase):
