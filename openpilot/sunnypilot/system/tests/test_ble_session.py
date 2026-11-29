@@ -622,8 +622,23 @@ class TestRpcOverSession(OpenpilotTestCase):
     big = {"jsonrpc": "2.0", "id": 3, "method": "nope", "params": {"pad": "x" * 9000}}
     h.send_record(phone, s.RPC, json.dumps(big).encode(), 0.0)
     assert phone.connected and json.loads(phone.pop_record(s.RPC))["error"]["code"] == -32601
-    h.send(phone, phone.records.seal(bytes([s.RPC]) + b" " * 17000), 0.0)
+    h.send(phone, phone.records.seal(bytes([s.RPC]) + b" " * (s.link.SESSION_CAP + 1000)), 0.0)
     assert not phone.connected
+
+  def test_params_metadata(self, mocker):
+    import base64
+    import gzip
+
+    h, phone = self.session(mocker)
+    phone.mtu = 247
+    mocker.patch("openpilot.sunnypilot.sunnylink.tools.generate_settings_schema.generate_schema", return_value={"panels": []})
+    mocker.patch("openpilot.sunnypilot.sunnylink.capabilities.generate_capabilities", return_value={"protocol_version": 1})
+    response = phone.rpc("params.metadata", 0.0)
+    encoded = response["result"]["params_metadata"]
+    decoded = json.loads(gzip.decompress(base64.b64decode(encoded)).decode("utf-8"))
+    assert decoded["panels"] == []
+    assert decoded["capabilities"] == {"protocol_version": 1}
+    assert "chestnut_active" in decoded
 
   def test_stream_rejects_disallowed_port(self, mocker):
     from openpilot.sunnypilot.system.ble import stream as st
