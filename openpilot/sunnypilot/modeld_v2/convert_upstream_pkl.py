@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import argparse
 import dataclasses
+import importlib
 import inspect
 import itertools
 import mmap
@@ -14,6 +15,7 @@ import os
 import re
 import struct
 import tempfile
+from typing import Any
 import numpy as np
 
 from openpilot.sunnypilot.modeld_v2.helpers import ALIGNMENT, Blob, PlainJit, flatten, patch_fetch_fw, write_bundle
@@ -139,11 +141,13 @@ def _elf(image: bytes, rodata: int, entry: int) -> bytes:
 
 
 def lower_and_compile(linear):
-  try:
-    from tinygrad.codegen.compile import lower_and_compile
-  except ImportError:
-    from tinygrad.engine.realize import lower_and_compile
-  return lower_and_compile(linear)
+  for module in ("tinygrad.codegen.compile", "tinygrad.engine.realize"):  # moved to codegen in newer tinygrad
+    try:
+      compile_fn = importlib.import_module(module).lower_and_compile
+    except (ImportError, AttributeError):
+      continue
+    return compile_fn(linear)
+  raise ImportError("tinygrad has no lower_and_compile")
 
 
 def submit_kernels(jit) -> tuple:
@@ -253,7 +257,7 @@ def main():
 
   if not os.getenv("MOCKUSB_SOCKET"):
     plain = PlainJit(*part)
-    replay = {path[0]: Tensor(array, device=device).realize() for path, array, device in frame["inputs"] if len(path) == 1}
+    replay: dict[str, Any] = {path[0]: Tensor(array, device=device).realize() for path, array, device in frame["inputs"] if len(path) == 1}
     replay["output_buffers"] = {path[1]: Tensor(array, device=device).realize() for path, array, device in frame["inputs"] if len(path) == 2}
     flatten(plain(**replay))
     for index, (got, expected) in enumerate(zip([t.numpy() for t in replay["output_buffers"].values()], frame["outputs"], strict=True)):

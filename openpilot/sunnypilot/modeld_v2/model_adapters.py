@@ -29,6 +29,10 @@ def input_view(buffer: Buffer, shape: tuple[int, ...], dtype: DType, offset: int
 
 
 class BaseModelAdapter:
+  frame_copy_size: int
+  numpy_inputs: dict[str, np.ndarray]
+  _vision_input_names: list[str]
+
   def __init__(self, jits, cam_w, cam_h, model_device, queue_device, warp_device, chestnut=False):
     self.jits = jits
     self.DEV = model_device
@@ -185,7 +189,7 @@ class NativeTinygradAdapter(BaseModelAdapter):
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in self.jits['output_specs'].items()}
     for name, next_name in self.state_pairs.items():
       state = self.input_queues[name]
-      self.outputs[next_name] = input_view(state._buffer(), state.shape, state.dtype, 0)
+      self.outputs[next_name] = input_view(state._buffer(), self.input_shapes[name][0], state.dtype, 0)
 
   def copy_frames(self, bufs):
     for i, key in enumerate(self._vision_input_names):
