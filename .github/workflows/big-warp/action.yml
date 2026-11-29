@@ -1,0 +1,56 @@
+name: Compile and check the big warps
+description: Compile the chestnut warps for each camera and warm up stock modeld on them, on the amd mock
+runs:
+  using: composite
+  steps:
+    - run: ./tools/op.sh setup
+      shell: bash
+
+    - name: Build modeld deps
+      shell: bash
+      run: scons -j$(nproc) msgq_repo/msgq openpilot/common
+
+    - name: Compile big warp
+      shell: bash
+      run: |
+        export PYTHONPATH="${{ github.workspace }}/tinygrad_repo:${{ github.workspace }}"
+
+        CHESTNUT_TG_FLAGS="DEBUG=1 DEV=USB+AMD:LLVM FRAME_DEV=CPU FLOAT16=1 JIT_BATCH_SIZE=0 GMMU=0 CHECK_OOB=0 TC_OPT=2 TC_MIN_GLOBALS=32"
+        COMPILER="${{ github.workspace }}/tinygrad_repo/examples/openpilot"
+        MODELS_DIR="${{ github.workspace }}/openpilot/selfdrive/modeld/models"
+        MODEL_SIZE=$(python3 -c "from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE as s; print(f'{s[0]}x{s[1]}')")
+
+        for res in $(python3 -c "from openpilot.common.transformations.camera import _ar_ox_fisheye as a, _os_fisheye as o; print(f'{a.width}x{a.height} {o.width}x{o.height}')"); do
+          CAM_W=$(echo $res | cut -d x -f1)
+          CAM_H=$(echo $res | cut -d x -f2)
+          STRIDE_INFO=$(python3 -c "
+        import sys
+        from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+        s,y,u,sz = get_nv12_info(int(sys.argv[1]), int(sys.argv[2]))
+        print(f'{s},{y},{u},{s*(y+u)}')
+        " $CAM_W $CAM_H)
+          WARP_PKL="${MODELS_DIR}/big_driving_warp_${res}_tinygrad.pkl"
+          python3 tinygrad_repo/test/mockgpu/usb_server.py env PYTHONPATH="$PYTHONPATH" ${CHESTNUT_TG_FLAGS} python3 "${COMPILER}/compile_warp.py" \
+            --frame ${CAM_W},${CAM_H},${STRIDE_INFO} \
+            --warp-to ${MODEL_SIZE} \
+            --layout yuv420 \
+            --frames 2 \
+            --benchmark-runs 0 \
+            --retargetable \
+            --output "${WARP_PKL}"
+        done
+
+    - name: Warm up stock modeld on the big warps
+      shell: bash
+      run: |
+        export PYTHONPATH="${{ github.workspace }}/tinygrad_repo:${{ github.workspace }}"
+        fail=0
+        for res in $(python3 -c "from openpilot.common.transformations.camera import _ar_ox_fisheye as a, _os_fisheye as o; print(f'{a.width}x{a.height} {o.width}x{o.height}')"); do
+          echo "warming up stock modeld on ${res}"
+          python3 tinygrad_repo/test/mockgpu/usb_server.py env PYTHONPATH="$PYTHONPATH" GMMU=0 CHECK_OOB=0 python3 -c "
+        import sys
+        from openpilot.selfdrive.modeld.modeld import ModelState
+        ModelState(*map(int, sys.argv[1].split('x')), chestnut=True).warmup()
+        " $res || { echo "::error::stock modeld warmup failed on the ${res} big warp"; fail=1; }
+        done
+        exit $fail
