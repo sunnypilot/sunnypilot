@@ -8,7 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 import math
 import time
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import device
