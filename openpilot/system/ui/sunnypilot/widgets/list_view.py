@@ -208,7 +208,7 @@ class ListItemSP(ListItem):
   def __init__(self, title: str | Callable[[], str] = "", icon: str | None = None, description: str | Callable[[], str] | None = None,
                description_visible: bool = False, callback: Callable | None = None,
                action_item: ItemAction | None = None, inline: bool = True, title_color: rl.Color = style.ITEM_TEXT_COLOR):
-    ListItem.__init__(self, title, icon, description, description_visible, callback, action_item)
+    ListItem.__init__(self, title, icon, description, description_visible, callback, action_item=action_item)
     self.title_color = title_color
     self.inline = inline
     if not self.inline:
@@ -285,7 +285,8 @@ class ListItemSP(ListItem):
       return
 
     # Don't draw items that are not in parent's viewport
-    if (self._rect.y + self.rect.height) <= self._parent_rect.y or self._rect.y >= (self._parent_rect.y + self._parent_rect.height):
+    if self._parent_rect is not None and ((self._rect.y + self.rect.height) <= self._parent_rect.y or
+                                          self._rect.y >= (self._parent_rect.y + self._parent_rect.height)):
       return
 
     content_x = self._rect.x + style.ITEM_PADDING
