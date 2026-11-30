@@ -2047,6 +2047,31 @@
               ]
             },
             {
+              "key": "BlendfulReadout",
+              "widget": "toggle",
+              "title": "Blendful Readout",
+              "description": "Shows Blendful's pull toward lane center, in centimeters, at the top of the driving view. The lane center line stays on either way.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "device_type",
+                  "equals": "mici"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "LaneTurnDesire",
               "widget": "toggle",
               "title": "Use Lane Turn Desires",
