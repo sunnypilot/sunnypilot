@@ -7,6 +7,7 @@ from opendbc.car.toyota.values import Ecu, CAR, DBC, ToyotaFlags, CarControllerP
 from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP, ToyotaSafetyFlagsSP
+from openpilot.common.params import Params
 
 SteerControlType = structs.CarParams.SteerControlType
 
@@ -139,6 +140,18 @@ class CarInterface(CarInterfaceBase):
     if 0x2AA in fingerprint[0] and candidate in NO_DSU_CAR:
       ret.flags |= ToyotaFlagsSP.RADAR_CAN_FILTER.value
 
+    # A DSU reroute harness moves the DSU onto the camera CAN bus (bus 2), so the
+    # signals openpilot expects on bus 0 arrive on bus 2 instead and an
+    # unmodified car interface reports a CAN fault. The harness is a permanent
+    # installation, and bus 0 and bus 2 cannot be told apart reliably while
+    # fingerprinting, so this is not auto-detected: the vehicle setting is the
+    # source of truth. It is read with Params directly because this runs
+    # before the sunnypilot params list is initialised.
+    # https://github.com/cydia2020/toyota-dsu-reroute-harness
+    if candidate not in TSS2_CAR and not (ret.flags & ToyotaFlagsSP.SMART_DSU.value):
+      if Params().get_bool("ToyotaDSUBypassHarness"):
+        ret.flags |= ToyotaFlagsSP.DSU_BYPASS.value
+
     # Detect ZSS, which allows sunnypilot to utilize an improved angle sensor for some Toyota vehicles
     # https://github.com/zorrobyte/betterToyotaAngleSensorForOP
     if 0x23 in fingerprint[0] and not stock_cp.flags & ToyotaFlags.SECOC:
@@ -156,8 +169,9 @@ class CarInterface(CarInterfaceBase):
             CarInterfaceBase.configure_torque_tune(candidate, stock_cp.lateralTuning, steering_angle_deadzone_deg=0.0)
 
     use_sdsu = bool(ret.flags & ToyotaFlagsSP.SMART_DSU)
+    use_dsu_bypass = bool(ret.flags & ToyotaFlagsSP.DSU_BYPASS.value)
 
-    stock_cp.minEnableSpeed = -1. if use_sdsu else stock_cp.minEnableSpeed
+    stock_cp.minEnableSpeed = -1. if use_sdsu or use_dsu_bypass else stock_cp.minEnableSpeed
 
     # reuse logic from _get_params
     # if the smartDSU is detected, openpilot can send ACC_CONTROL and the smartDSU will block it from the DSU or radar.
@@ -174,10 +188,12 @@ class CarInterface(CarInterfaceBase):
 
     # openpilot longitudinal enabled by default:
     #  - TSS2 cars with camera sending ACC_CONTROL where we can block it
+    #  - TSS-P cars with a DSU reroute harness, where the panda can filter
+    #    ACC_CONTROL (0x343) from the rerouted DSU on the camera bus
     # openpilot longitudinal behind experimental long toggle:
     #  - cars w/ smartDSU or CAN filter installed
     #  - TSS2 radar ACC cars w/o smartDSU installed (disables radar)
-    stock_cp.openpilotLongitudinalControl = use_sdsu or \
+    stock_cp.openpilotLongitudinalControl = use_sdsu or use_dsu_bypass or \
       candidate in (TSS2_CAR - RADAR_ACC_CAR) or \
       bool(stock_cp.flags & ToyotaFlags.DISABLE_RADAR)
 

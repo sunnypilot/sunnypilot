@@ -61,7 +61,11 @@ class CarState(CarStateBase, CarStateExt):
 
     ret = structs.CarState()
     ret_sp = structs.CarStateSP()
-    cp_acc = cp_cam if (self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC) else cp
+    # With a DSU reroute harness the DSU sits on the camera bus, so ACC_CONTROL,
+    # PCS_HUD and PRE_COLLISION have to be read from the camera parser, the
+    # same way TSS2 cars already read them.
+    dsu_on_cam = bool(self.CP_SP.flags & ToyotaFlagsSP.DSU_BYPASS.value)
+    cp_acc = cp_cam if dsu_on_cam or ((self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC)) else cp
 
     if not self.CP.flags & ToyotaFlags.SECOC.value:
       self.gvc = cp.vl["VSC1S07"]["GVC"]
@@ -151,8 +155,10 @@ class CarState(CarStateBase, CarStateExt):
       conversion_factor = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
       ret.cruiseState.speedCluster = cluster_set_speed * conversion_factor
 
-    if self.CP.flags & ToyotaFlags.TSS2 and not self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
-      if not (self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU.value):
+    if dsu_on_cam or (self.CP.flags & ToyotaFlags.TSS2 and not self.CP.flags & ToyotaFlags.DISABLE_RADAR.value):
+      # When the DSU is bypassed, the ACC_CONTROL on the camera bus is the
+      # stock DSU's own output, so its ACC_TYPE is not adopted here.
+      if not dsu_on_cam and not (self.CP_SP.flags & ToyotaFlagsSP.SMART_DSU.value):
         self.acc_type = cp_acc.vl["ACC_CONTROL"]["ACC_TYPE"]
       ret.stockFcw = bool(cp_acc.vl["PCS_HUD"]["FCW"])
 
@@ -187,7 +193,7 @@ class CarState(CarStateBase, CarStateExt):
 
     buttonEvents = []
     prev_distance_button = self.distance_button
-    if self.CP.flags & ToyotaFlags.TSS2:
+    if dsu_on_cam or (self.CP.flags & ToyotaFlags.TSS2):
       # lkas button is wired to the camera
       prev_lkas_button = self.lkas_button
       self.lkas_button = cp_cam.vl["LKAS_HUD"]["LDA_ON_MESSAGE"]
