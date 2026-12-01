@@ -47,7 +47,7 @@ class TestPersonalityWriter(OpenpilotTestCase):
     CP = car.CarParams.new_message(brand="hyundai", openpilotLongitudinalControl=True)
     self.sd = SelfdriveD(CP=CP, CP_SP=custom.CarParamsSP.new_message())
     self.sd.initialized = True
-    self.sd.mads.read_params = lambda: None  # ty: ignore[invalid-assignment]
+    self.sd.mads.read_params = lambda: None
     self.params = AsyncPersonalityParams(self.sd.params, self.sd.personality)
     self.sd.params = self.params  # ty: ignore[invalid-assignment]
 
