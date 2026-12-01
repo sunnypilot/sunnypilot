@@ -71,7 +71,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
   "toyota_tss2": "Toyota TSS2 platform",
-  "factory_follow_distance": "Use the steering wheel distance button to change the driving personality",
+  "factory_follow_distance": "factory-controlled following distance (set with the steering wheel distance button)",
   "custom_model_active": "Non-Default model selected",
 }
 
