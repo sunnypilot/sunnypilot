@@ -150,7 +150,7 @@ class TestLateSetSpeed(unittest.TestCase):
     for _ in range(4):
       car.step(0, late=0)
       car.run(47, 14, late=0)
-    self.assertIn(SendButtonState.decrease, car.sent[before:])
+    self.assertTrue(SendButtonState.decrease in car.sent[before:])
     self.assertNotIn(SendButtonState.increase, car.sent)
 
   def test_a_car_state_older_than_the_plan_does_not_press_down(self):
@@ -163,13 +163,13 @@ class TestLateSetSpeed(unittest.TestCase):
         car.run(60, 100, late=0)
         car.limit = 55
         car.run(60, 62, late=0)
-        self.assertIn(SendButtonState.decrease, car.sent)     # it was stepping down to 55
+        self.assertTrue(SendButtonState.decrease in car.sent)     # it was stepping down to 55
         car.limit = 65
         start = len(car.sent)
         car.run(60, 10, late=0)                               # the new plan is there within 6 frames, the car state is not
         self.assertNotIn(SendButtonState.decrease, car.sent[start + 7:])
         car.run(60, 100, late=0)
-        self.assertIn(SendButtonState.increase, car.sent[start:])
+        self.assertTrue(SendButtonState.increase in car.sent[start:])
 
   def test_a_half_unit_set_speed_holds_on_its_own_step(self):
     # metric 72.5: the planner rounds it to 73 after a Float32 m/s; with 73 showing nothing is pressed, with 72 Set+
@@ -182,7 +182,7 @@ class TestLateSetSpeed(unittest.TestCase):
         if want is None:
           self.assertFalse(car.increased or car.decreased)
         else:
-          self.assertIn(want, car.sent)
+          self.assertTrue(want in car.sent)
 
   def test_a_negative_reading_gets_no_presses(self):
     # nothing is pressed on it, nor on the set speed that shows afterwards, whatever plan ICBM last had
@@ -353,7 +353,7 @@ class TestSpeedLimitAssist(unittest.TestCase):
 
 
 class TestUnchanged(unittest.TestCase):
-  """Behaviour that is the same with and without this change."""
+  """Behavior that is the same with and without this change."""
 
   def test_an_engage_with_the_set_speed_showing(self):
     # a press held across the engage whose result the PCM shows only afterwards leaves the target where it was (ICBM
