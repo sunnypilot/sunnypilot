@@ -5,7 +5,7 @@ from typing import cast
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.toyota.carstate import CarState as ToyotaCarState
-from opendbc.car.toyota.values import CAR
+from opendbc.car.toyota.values import ToyotaFlags
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 
@@ -18,7 +18,8 @@ PERSONALITY_BY_DISTANCE = {
 
 
 def uses_factory_follow_distance(CP: structs.CarParams | None) -> bool:
-  return CP is not None and CP.carFingerprint == CAR.TOYOTA_RAV4_PRIME and CP.openpilotLongitudinalControl and not CP.passive
+  return (CP is not None and CP.brand == "toyota" and bool(CP.flags & ToyotaFlags.SECOC)
+          and CP.openpilotLongitudinalControl and not CP.passive)
 
 
 def factory_follow_distance_configured(params: Params) -> bool:
@@ -45,13 +46,3 @@ class ToyotaFollowDistance:
     if self.personality is not None or personality != self.params.get("LongitudinalPersonality", return_default=True):
       self.params.put("LongitudinalPersonality", personality)
     self.personality = personality
-
-  def controller_command(self, CC: structs.CarControl) -> structs.CarControl:
-    # Toyota's controller otherwise tries to cycle the factory gap to match the HUD request.
-    # Give it back the same raw PCM value it compares against, including 0 when unavailable.
-    bars = 4 - int(self.car_state.pcm_follow_distance)
-    if CC.hudControl.leadDistanceBars == bars:
-      return CC
-    command = CC.as_builder()
-    command.hudControl.leadDistanceBars = bars
-    return command.as_reader()

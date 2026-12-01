@@ -93,7 +93,8 @@ class TogglesLayout(Widget):
 
     self._long_personality_setting = multiple_button_item(
       lambda: tr("Driving Personality"),
-      lambda: tr(DESCRIPTIONS["LongitudinalPersonality"]),
+      lambda: tr("Use the steering wheel distance button to change the driving personality.")
+      if uses_factory_follow_distance(ui_state.CP) else tr(DESCRIPTIONS["LongitudinalPersonality"]),
       buttons=[lambda: tr("Aggressive"), lambda: tr("Standard"), lambda: tr("Relaxed")],
       button_width=300,
       callback=self._set_longitudinal_personality,
@@ -164,7 +165,11 @@ class TogglesLayout(Widget):
     self._initial_cruise_speed.action_item.refresh()
 
     if ui_state.CP is not None:
-      self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control and not uses_factory_follow_distance(ui_state.CP))
+      factory_follow_distance = uses_factory_follow_distance(ui_state.CP)
+      self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control and not factory_follow_distance)
+      if factory_follow_distance:
+        self._long_personality_setting._update_state()
+        self._long_personality_setting._set_description_visible(True)
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes

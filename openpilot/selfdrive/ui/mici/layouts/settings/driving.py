@@ -1,7 +1,7 @@
 from openpilot.cereal import log
 
 from openpilot.system.ui.widgets.scroller import NavScroller
-from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
+from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle, COMPLICATION_SIZE
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -12,6 +12,15 @@ PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
 
 class _PersonalitySetting(BigMultiParamToggle):
+  def _draw_content(self, btn_y: float):
+    self._label.set_font_size(self._get_label_font_size() if self.enabled else 29)
+    super()._draw_content(btn_y)
+
+  def _draw_subtitle(self, rect):
+    self._sub_label.set_font_size(COMPLICATION_SIZE if self.enabled else 27)
+    self._sub_label.set_text(self.value if self.enabled else "use steering wheel\ndistance button")
+    super()._draw_subtitle(rect)
+
   def _handle_mouse_release(self, mouse_pos: MousePos) -> None:
     # Read live CarParams in case fingerprinting finished since the UI refreshed.
     if not factory_follow_distance_configured(ui_state.params):

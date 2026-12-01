@@ -2,10 +2,10 @@ import time
 from unittest.mock import Mock, call, patch
 
 from opendbc.can import CANPacker, CANParser
-from opendbc.car import Bus, structs
+from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.toyota.interface import CarInterface
-from opendbc.car.toyota.values import CAR
+from opendbc.car.toyota.values import CAR, SECOC_CAR
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
@@ -26,8 +26,12 @@ ButtonType = structs.CarState.ButtonEvent.Type
 class TestToyotaFollowDistance(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
-    CP = CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_PRIME)
-    CP_SP = CarInterface.get_non_essential_params_sp(CP, CAR.TOYOTA_RAV4_PRIME)
+    self.setup_platform(CAR.TOYOTA_RAV4_PRIME)
+
+  def setup_platform(self, platform, *, alpha_long=False):
+    fingerprint = gen_empty_fingerprint()
+    CP = CarInterface.get_params(platform, fingerprint, [], alpha_long, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, platform, fingerprint, [], alpha_long, False, False)
     self.CI = CarInterface(CP, CP_SP)
     parser = self.CI.can_parsers[Bus.pt]
     parser.vl["PCM_CRUISE"]  # Register cruise engagement for the synthetic frames.
@@ -90,35 +94,46 @@ class TestToyotaFollowDistance(OpenpilotTestCase):
     self.update(2)
     assert self.params.put.call_args_list == [call(PERSONALITY, Personality.relaxed), call(PERSONALITY, Personality.standard)]
 
-  def test_existing_acc_command_does_not_request_a_factory_gap_change(self):
-    parser = CANParser(self.dbc_name, [("ACC_CONTROL", 0)], 0)
-    CC = structs.CarControl.new_message()
-    CC.hudControl.leadDistanceBars = 1
-    CC_SP = structs.CarControlSP()
-    cc_reader = CC.as_reader()
-    sent_distances = []
-    for distance in (0, 1, 2, 3, None):
-      CS = self.update(distance, cruise_active=True)
-      assert CS.cruiseState.enabled
-      for _ in range(6):
-        effective_command = self.sync.controller_command(cc_reader)
-        _, frames = self.CI.apply(effective_command, CC_SP, self.timestamp)
-        parser.update([(self.timestamp, frames)])
-        sent_distances.extend(parser.vl_all["ACC_CONTROL"]["DISTANCE"])
-    assert len(sent_distances) == 10
-    assert set(sent_distances) == {0}
-    assert cc_reader.hudControl.leadDistanceBars == 1
+  def test_existing_acc_command_only_requests_gap_changes_on_non_secoc(self):
+    for platform in (*sorted(SECOC_CAR), CAR.TOYOTA_RAV4_TSS2_2023):
+      with self.subTest(platform=platform):
+        self.setup_platform(platform, alpha_long=True)
+        parser = CANParser(self.dbc_name, [("ACC_CONTROL", 0)], 0)
+        CC = structs.CarControl.new_message()
+        CC.hudControl.leadDistanceBars = 1
+        CC_SP = structs.CarControlSP()
+        sent_distances = []
+        for distance in (0, 1, 2, 3, None):
+          CS = self.update(distance, cruise_active=True)
+          assert CS.cruiseState.enabled
+          for _ in range(6):
+            _, frames = self.CI.apply(CC.as_reader(), CC_SP, self.timestamp)
+            parser.update([(self.timestamp, frames)])
+            sent_distances.extend(parser.vl_all["ACC_CONTROL"]["DISTANCE"])
+        assert len(sent_distances) == 10
+        assert set(sent_distances) == ({0} if platform in SECOC_CAR else {0, 1})
 
-  def test_scope(self):
-    assert uses_factory_follow_distance(self.CI.CP)
+  def test_scope_and_distance_mapping_on_each_secoc_platform(self):
+    for platform in sorted(SECOC_CAR):
+      with self.subTest(platform=platform):
+        self.setup_platform(platform, alpha_long=True)
+        assert uses_factory_follow_distance(self.CI.CP)
+        for distance in (1, 2, 3):
+          self.update(distance)
+        assert self.params.put.call_args_list == [
+          call(PERSONALITY, Personality.relaxed), call(PERSONALITY, Personality.standard), call(PERSONALITY, Personality.aggressive),
+        ]
+        self.CI.CP.openpilotLongitudinalControl = False
+        assert not uses_factory_follow_distance(self.CI.CP)
+
+    self.setup_platform(CAR.TOYOTA_RAV4_PRIME)
     self.CI.CP.passive = True
     assert not uses_factory_follow_distance(self.CI.CP)
     self.CI.CP.passive = False
-    self.CI.CP.openpilotLongitudinalControl = False
+    self.CI.CP.brand = "unknown"
     assert not uses_factory_follow_distance(self.CI.CP)
-    self.CI.CP.openpilotLongitudinalControl = True
-    self.CI.CP.carFingerprint = CAR.TOYOTA_RAV4_TSS2_2023
-    assert not uses_factory_follow_distance(self.CI.CP)
+    cp = CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_TSS2_2023)
+    assert not uses_factory_follow_distance(cp)
     assert not uses_factory_follow_distance(None)
 
   def test_manual_remote_write_respects_vehicle_scope(self):

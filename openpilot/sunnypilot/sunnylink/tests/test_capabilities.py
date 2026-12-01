@@ -21,6 +21,9 @@ from openpilot.sunnypilot.sunnylink.capabilities import (
   PROTOCOL_VERSION,
   generate_capabilities,
 )
+from opendbc.car.structs import CarParams
+from opendbc.car.toyota.values import CAR, ToyotaFlags
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 
 
@@ -81,6 +84,19 @@ class TestOpaquePerBrandFlags(OpenpilotTestCase):
 
   def test_toyota_tss2_default_false(self, caps):
     assert caps["toyota_tss2"] is False
+
+
+class TestFactoryFollowDistanceCapability(OpenpilotTestCase):
+  def test_only_active_secoc_toyotas_use_factory_follow_distance(self, subtests):
+    params = Params()
+    for platform in CAR:
+      secoc = bool(platform.config.flags & ToyotaFlags.SECOC)
+      for openpilot_long, passive in ((True, False), (False, False), (True, True)):
+        with subtests.test(platform=platform, openpilot_long=openpilot_long, passive=passive):
+          cp = CarParams.new_message(brand="toyota", carFingerprint=str(platform), flags=int(platform.config.flags),
+                                     openpilotLongitudinalControl=openpilot_long, passive=passive)
+          params.put("CarParamsPersistent", cp.to_bytes(), block=True)
+          assert generate_capabilities(params)["factory_follow_distance"] is (secoc and openpilot_long and not passive)
 
 
 class TestCapabilitiesShape(OpenpilotTestCase):
