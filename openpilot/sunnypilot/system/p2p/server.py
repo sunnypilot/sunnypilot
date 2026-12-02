@@ -127,9 +127,9 @@ class P2pTlsServer:
       except OSError:
         pass
     if family == socket.AF_INET6:
-      ipv6_freebind = getattr(socket, "IPV6_FREEBIND", 78)
+      ip_freebind = getattr(socket, "IP_FREEBIND", 15)
       try:
-        sock.setsockopt(socket.IPPROTO_IPV6, ipv6_freebind, 1)
+        sock.setsockopt(socket.IPPROTO_IP, ip_freebind, 1)
       except OSError:
         pass
       scope_id = socket.if_nametoindex(self._bind_interface) if self._bind_interface else 0
