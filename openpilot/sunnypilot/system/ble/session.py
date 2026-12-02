@@ -18,7 +18,7 @@ from openpilot.sunnypilot.system.ble.stream import Streams
 PROTO = 1
 CONNECT_START, CONNECT_WINDOW, PAKE_A, PAKE_B, CONFIRM_A, CONFIRM_B = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
 RESUME_1, RESUME_2, ERROR = 0x10, 0x11, 0x7F
-DECISION, DEVICE_KEYS, PHONE_KEYS, GRANT_RESULT, RPC, STREAM = 0x30, 0x31, 0x32, 0x33, 0x40, 0x50
+DECISION, DEVICE_KEYS, PHONE_KEYS, GRANT_RESULT, RPC, STREAM, TELEMETRY = 0x30, 0x31, 0x32, 0x33, 0x40, 0x50, 0x60
 ERR_NO_WINDOW, ERR_BUSY, ERR_VERSION, ERR_WRONG_CODE, ERR_WINDOW_CLOSED, ERR_TIMEOUT, ERR_UNKNOWN_PHONE = 1, 2, 3, 4, 5, 6, 8
 ALLOW, DENY, NO_ANSWER = 1, 2, 3
 GRANT_ADDED, GRANT_REFUSED = 1, 2  # 3 reserved
@@ -62,14 +62,15 @@ class _Link:
 
 class Engine:
   def __init__(self, params, window, *, wifi: Callable | None = None, wall: Callable[[], float] = time.time,  # noqa: TID251 unix time: the app shows added and last_seen
-               stream_host: str = "127.0.0.1"):
+               stream_host: str = "127.0.0.1", telemetry=None):
     self._params = params
     self._window = window
     self._wall = wall
     self._links: dict[str, _Link] = {}
     self._fail_nonce = b""
     self._fails = 0
-    self._rpc = Rpc(params, wifi)
+    self._telemetry = telemetry
+    self._rpc = Rpc(params, wifi, telemetry=telemetry)
     self._streams = Streams(target_host=stream_host)
 
   def on_write(self, device: str, value: bytes, mtu: int, now: float) -> list[Action]:
@@ -119,6 +120,17 @@ class Engine:
       if lk is not None and lk.phase == "session":
         acts += self._record(lk, RPC, _json(response))
     acts += self._stream_actions(self._streams.tick(now))
+    acts += self.drain_telemetry(now)
+    return acts
+
+  def drain_telemetry(self, now: float) -> list[Action]:
+    if self._telemetry is None:
+      return []
+    acts: list[Action] = []
+    for device, payload in self._telemetry.drain(now):
+      lk = self._links.get(device)
+      if lk is not None and lk.phase == "session":
+        acts += self._record(lk, TELEMETRY, payload)
     return acts
 
   def stream_selector_entries(self) -> list[tuple[int, int]]:
@@ -337,6 +349,8 @@ class Engine:
 
   def _drop(self, lk: _Link) -> list[Action]:
     self._streams.close_device(lk.device)
+    if self._telemetry is not None:
+      self._telemetry.remove_device(lk.device)
     if self._links.get(lk.device) is lk:
       del self._links[lk.device]
     if lk.phase in HELD:
