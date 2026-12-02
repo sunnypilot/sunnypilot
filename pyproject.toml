@@ -51,6 +51,7 @@ dependencies = [
 
   # ui
   "comma-deps-raylib",
+  "onnxruntime",  # YAMNet cabin music detection
 ]
 
 [project.optional-dependencies]

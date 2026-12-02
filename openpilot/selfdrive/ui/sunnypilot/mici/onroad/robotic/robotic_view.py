@@ -4,18 +4,21 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import time
+
 import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import BookmarkIcon
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.alert_overlay import RoboticAlertOverlay
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.expressions import (
   DrivingSnapshot,
   RoboticMood,
   RoboticMoodEngine,
-  snapshot_from_ui_state,
 )
+from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.snapshot import snapshot_from_ui_state
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.face_renderer import ProceduralFaceRenderer
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.music_analyzer import MusicAnalyzer, MusicState
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.music_visualizer import MusicVisualizerRenderer
@@ -49,11 +52,14 @@ class RoboticOnroadView(Widget):
     self._alert_overlay = RoboticAlertOverlay()
     self._music_analyzer = MusicAnalyzer()
     self._music_visualizer = MusicVisualizerRenderer()
+    self._audio_warned = False
+    self._active_logged = False
 
     self._bookmark_icon = BookmarkIcon(self._on_bookmark_triggered)
 
     dt = 1.0 / max(gui_app.target_fps, 1)
     self._speed_blend = FirstOrderFilter(0.0, 0.08, dt)
+    self._alert_shift_filter = FirstOrderFilter(0.0, 0.07, dt)
 
     # Vertical swipe tracking (up = speed peek, down = pet robot)
     self._touch_start_y: float = 0.0
@@ -124,10 +130,21 @@ class RoboticOnroadView(Widget):
       self._offroad_label.render(self._rect)
       return
 
+    if not self._active_logged:
+      self._active_logged = True
+      cloudlog.info(f"robotic onroad view active (ignition={ui_state.ignition})")
+
     alert = self._alert_overlay.get_alert()
-    if ui_state.sm.updated["rawAudioData"] and alert is None:
+    if ui_state.sm.updated["rawAudioData"]:
       raw_audio = ui_state.sm["rawAudioData"]
-      self._music_analyzer.process_audio_bytes(raw_audio.data, int(raw_audio.sampleRate))
+      if raw_audio.data:
+        self._music_analyzer.process_audio_bytes(raw_audio.data, int(raw_audio.sampleRate))
+        self._audio_warned = False
+    elif not self._audio_warned and time.monotonic() - ui_state.sm.recv_time["rawAudioData"] > 10.0:
+      self._audio_warned = True
+      cloudlog.error("cabin music: no rawAudioData for 10 s, check micd")
+    if alert is not None:
+      self._music_analyzer.suppress(0.35)
     music_state = self._music_analyzer.step_visual_decay(1.0 / max(gui_app.target_fps, 1))
 
     snap = snapshot_from_ui_state(ui_state, alert)
@@ -141,17 +158,15 @@ class RoboticOnroadView(Widget):
     speed_alpha = self._speed_blend.update(1.0 if self._mood_engine.showing_speed else 0.0)
     face_alpha = 1.0 - speed_alpha
 
-    # Shift eyes slightly upward when a bottom alert banner or music equalizer is visible
+    # The alert text fades in from the top edge, so the face makes room by settling down
     grooving = self._mood_engine.mood == RoboticMood.MUSIC_GROOVE and alert is None
-    alert_shift = -26.0 if alert is not None else (-14.0 if grooving else 0.0)
+    music_on = snap.music is not None and snap.music.is_music and alert is None
+    alert_shift = self._alert_shift_filter.update(10.0 if alert is not None else (-14.0 if grooving else 0.0))
     music_state = snap.music or MusicState()
 
-    viz_alpha = 0.0
     if face_alpha > 0.01:
-      viz_alpha = self._music_visualizer.render_background(self.rect, music_state, active=grooving)
+      self._music_visualizer.render_background(self.rect, music_state, active=music_on)
       self._face_renderer.render(self.rect, eye_target, alpha=face_alpha, y_shift=alert_shift)
-      if viz_alpha > 0.05:
-        self._music_visualizer.render_foreground_notes(self.rect, music_state, alpha=viz_alpha * face_alpha)
       if alert is None:
         self._speed_renderer.render_corner_badge(self.rect, snap, alpha=face_alpha)
 
