@@ -196,6 +196,7 @@ class Soundd(QuietMode):
         self.ramp_start_time = time.monotonic()
       self.current_alert = new_alert
       self.current_sound_frame = 0
+      self.robotic_sound_pack.start_alert(new_alert)
       self._note_play(new_alert)
 
   def get_audible_alert(self, sm):
@@ -258,7 +259,7 @@ class Soundd(QuietMode):
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'carState', 'controlsState', 'userBookmark', 'bookmarkButton'])
+    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'userBookmark', 'bookmarkButton'])
     rk = Ratekeeper(20)
     stream = None
     last_reinit_time: float | None = None

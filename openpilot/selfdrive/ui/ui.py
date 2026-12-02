@@ -4,6 +4,8 @@ import sys
 import threading
 import time
 
+import raylib_nb as rl
+
 from openpilot.cereal import messaging
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.realtime import Priority, config_realtime_process
@@ -36,6 +38,7 @@ def main():
   # a thread waiting for the GIL takes it from the one holding it after this long
   sys.setswitchinterval(0.001)
 
+  rl.set_config_flags(rl.ConfigFlags.FLAG_MSAA_4X_HINT)
   gui_app.init_window("UI")
   if BIG_UI:
     MainLayout()
