@@ -53,7 +53,9 @@ sections:
   items:
   - key: TeslaCoopSteering
     widget: toggle
-    title: Cooperative Steering (Beta)
+    title: Cooperative Steering
+    description: Converts light steering input into steering-wheel rotation. The faster
+      you go, the stiffer the steering gets.
     enablement:
     - $ref: '#/macros/offroad'
   - key: TeslaMadsScreenButton
