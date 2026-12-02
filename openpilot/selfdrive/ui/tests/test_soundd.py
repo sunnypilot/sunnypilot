@@ -7,7 +7,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.cereal import log, messaging
 from openpilot.cereal.messaging import SubMaster, PubMaster
 from openpilot.selfdrive.ui.soundd import SAMPLE_RATE, SELFDRIVE_STATE_TIMEOUT, Soundd, check_selfdrive_timeout_alert
-from openpilot.sunnypilot.selfdrive.ui.robotic_sounds import ROBOTIC_SOUND_FILES, ROBOTIC_SOUNDS_DIR, RoboticSoundPack
+from openpilot.sunnypilot.selfdrive.ui.robotic_sounds import ROBOTIC_SOUND_FILES, ROBOTIC_SOUNDS_DIR, VARIANTS_PER_SOUND, RoboticSoundPack
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
 
@@ -60,14 +60,16 @@ class TestSoundd(OpenpilotTestCase):
     assert check_selfdrive_timeout_alert(sm)
 
   def test_robotic_sound_pack_wav_formats(self):
-    for alert_id, filename in ROBOTIC_SOUND_FILES.items():
-      path = os.path.join(ROBOTIC_SOUNDS_DIR, filename)
-      assert os.path.exists(path), f"Missing robotic sound for {alert_id}: {path}"
-      with wave.open(path, "r") as wf:
-        assert wf.getnchannels() == 1, f"{filename} must be mono"
-        assert wf.getsampwidth() == 2, f"{filename} must be 16-bit PCM"
-        assert wf.getframerate() == SAMPLE_RATE, f"{filename} must be {SAMPLE_RATE} Hz"
-        assert wf.getnframes() > 0, f"{filename} must not be empty"
+    for alert_id, filenames in ROBOTIC_SOUND_FILES.items():
+      assert len(filenames) == VARIANTS_PER_SOUND
+      for filename in filenames:
+        path = os.path.join(ROBOTIC_SOUNDS_DIR, filename)
+        assert os.path.exists(path), f"Missing robotic sound for {alert_id}: {path}"
+        with wave.open(path, "r") as wf:
+          assert wf.getnchannels() == 1, f"{filename} must be mono"
+          assert wf.getsampwidth() == 2, f"{filename} must be 16-bit PCM"
+          assert wf.getframerate() == SAMPLE_RATE, f"{filename} must be {SAMPLE_RATE} Hz"
+          assert wf.getnframes() > 0, f"{filename} must not be empty"
 
   def test_robotic_sound_pack_switching_and_quiet_mode(self):
     class _FakeParams:
@@ -110,14 +112,9 @@ class TestSoundd(OpenpilotTestCase):
     assert soundd.should_play_sound(AudibleAlert.warningImmediateUser)
     assert soundd.should_play_sound(AudibleAlert.warningImmediateSystem)
 
-  def test_robotic_sound_pack_lfs_fallback_and_reactive_chirps(self):
+  def test_robotic_sound_pack_reactive_chirp_only_on_bookmark(self):
     from types import SimpleNamespace
-    from openpilot.sunnypilot.selfdrive.ui.robotic_sounds import (
-      CHIRP_BOOST,
-      CHIRP_SPEED_UP,
-      CHIRP_STARTLED,
-      REACTIVE_CHIRP_IDS,
-    )
+    from openpilot.sunnypilot.selfdrive.ui.robotic_sounds import CHIRP_BOOKMARK, REACTIVE_CHIRP_IDS
 
     class _FakeParams:
       def get_bool(self, key: str) -> bool:
@@ -125,21 +122,43 @@ class TestSoundd(OpenpilotTestCase):
 
     pack = RoboticSoundPack(_FakeParams(), SAMPLE_RATE)
     pack.load()
-    for cid in REACTIVE_CHIRP_IDS:
-      assert cid in pack.sounds and len(pack.sounds[cid]) > 0
+    assert REACTIVE_CHIRP_IDS == {CHIRP_BOOKMARK}
+    assert CHIRP_BOOKMARK in pack.sounds and len(pack.sounds[CHIRP_BOOKMARK]) > 0
 
     class _FakeSM:
-      def __init__(self, v_cruise=100.0, a_ego=0.0):
-        self.updated = {"carState": True, "userBookmark": False, "bookmarkButton": False}
-        self.valid = {"controlsState": False}
-        self._cs = SimpleNamespace(vCruiseCluster=v_cruise, leftBlinker=False, rightBlinker=False, standstill=False, aEgo=a_ego)
+      def __init__(self, bookmark=False, v_cruise=100.0, a_ego=0.0, blinker=False):
+        self.updated = {"userBookmark": bookmark, "bookmarkButton": False}
+        self._cs = SimpleNamespace(vCruiseCluster=v_cruise, leftBlinker=blinker, rightBlinker=False, standstill=False, aEgo=a_ego)
 
       def __getitem__(self, key):
         return self._cs
 
-    assert pack.detect_reactive_chirp(_FakeSM(100.0, 0.0), now=10.0) is None  # first sample seeds prev_set_speed
-    assert pack.detect_reactive_chirp(_FakeSM(110.0, 0.0), now=11.0) == CHIRP_SPEED_UP
-    assert pack.detect_reactive_chirp(_FakeSM(110.0, -3.5), now=12.0) == CHIRP_STARTLED
-    assert pack.detect_reactive_chirp(_FakeSM(110.0, 2.6), now=13.0) == CHIRP_BOOST
+    # No chirp for set-speed changes, blinkers or acceleration events
+    assert pack.detect_reactive_chirp(_FakeSM(v_cruise=110.0), now=10.0) is None
+    assert pack.detect_reactive_chirp(_FakeSM(v_cruise=90.0), now=11.0) is None
+    assert pack.detect_reactive_chirp(_FakeSM(a_ego=-3.5), now=11.5) is None
+    assert pack.detect_reactive_chirp(_FakeSM(a_ego=2.6, blinker=True), now=11.8) is None
+
+    assert pack.detect_reactive_chirp(_FakeSM(bookmark=True), now=12.0) == CHIRP_BOOKMARK
+    assert pack.detect_reactive_chirp(_FakeSM(bookmark=True), now=12.1) is None
+
+  def test_robotic_sound_pack_varies_every_alert_start(self):
+    class _FakeParams:
+      def get_bool(self, key: str) -> bool:
+        return key == "MiciRoboticUI"
+
+    pack = RoboticSoundPack(_FakeParams(), SAMPLE_RATE)
+    pack.load()
+    pack._rng.seed(20261129)
+    indices = []
+    for _ in range(VARIANTS_PER_SOUND * 3):
+      pack.start_alert(AudibleAlert.engage)
+      buffer = pack.get_buffer(AudibleAlert.engage, {})
+      assert buffer is not None and len(buffer) > 0
+      indices.append(pack._last_index[AudibleAlert.engage])
+
+    # A repeated alert never reuses the previous variant, and the pool is actually used
+    assert all(a != b for a, b in zip(indices, indices[1:], strict=False))
+    assert set(indices) == set(range(VARIANTS_PER_SOUND))
 
   # TODO: add test with micd for checking that soundd actually outputs sounds

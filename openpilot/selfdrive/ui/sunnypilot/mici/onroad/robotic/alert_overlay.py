@@ -19,23 +19,23 @@ AlertStatus = log.SelfdriveState.AlertStatus
 
 
 class RoboticAlertOverlay:
-  """Harmonized alert overlay that keeps robotic expressions visible while preserving safety readability."""
+  """Alert text that fades in from the top edge, leaving the face unobstructed below."""
 
   def __init__(self):
     dt = 1.0 / max(gui_app.target_fps, 1)
     self._prev_alert: Alert | None = None
-    self._alpha_filter = FirstOrderFilter(0.0, 0.06, dt)
+    self._alpha_filter = FirstOrderFilter(0.0, 0.05, dt)
 
     self._text1_label = UnifiedLabel(
       text="",
-      font_size=44,
+      font_size=40,
       font_weight=FontWeight.DISPLAY,
       alignment=TextAlignment.CENTER,
       line_height=0.9,
     )
     self._text2_label = UnifiedLabel(
       text="",
-      font_size=26,
+      font_size=24,
       font_weight=FontWeight.MEDIUM,
       alignment=TextAlignment.CENTER,
       line_height=0.95,
@@ -48,7 +48,7 @@ class RoboticAlertOverlay:
     return alert
 
   def render(self, rect: rl.Rectangle, alert: Alert | None) -> float:
-    """Render alert overlay and return current alpha (0..1) so caller can shift face if needed."""
+    """Render the top alert text and return its alpha so the caller can make room for it."""
     alpha = self._alpha_filter.update(1.0 if alert is not None else 0.0)
     if alert is not None:
       self._prev_alert = alert
@@ -60,77 +60,50 @@ class RoboticAlertOverlay:
 
     is_critical = alert.status == AlertStatus.critical
     is_prompt = alert.status == AlertStatus.userPrompt
+    t = rl.get_time()
+    slide = (1.0 - alpha) * -20.0
 
+    # Feathered scrims only: no box, no band, no hard edge on the 240 px panel.
+    rl.draw_rectangle_gradient_v(int(rect.x), int(rect.y - 4), int(rect.width), 86,
+                                 rl.Color(0, 0, 0, int(140 * alpha)), rl.Color(0, 0, 0, 0))
     if is_critical:
-      pulse = 0.65 + 0.35 * (0.5 + 0.5 * math.sin(rl.get_time() * 14.0))
-      # Pulsing red edge frame + bottom dark backing so red eyes + takeover text are unmistakable
-      border_col = rl.Color(255, 25, 35, int(230 * pulse * alpha))
-      rl.draw_rectangle_rounded_lines_ex(
-        rl.Rectangle(rect.x + 3, rect.y + 3, rect.width - 6, rect.height - 6),
-        0.16,
-        12,
-        10.0,
-        border_col,
-      )
-      band_h = 98
-      rl.draw_rectangle_gradient_v(
-        int(rect.x),
-        int(rect.y + rect.height - band_h - 18),
-        int(rect.width),
-        band_h + 18,
-        rl.Color(180, 0, 15, 0),
-        rl.Color(210, 0, 20, int(230 * alpha)),
-      )
-      self._draw_banner_text(rect, alert, rect.y + rect.height - band_h + 4, band_h, alpha, big=True)
+      pulse = 0.60 + 0.40 * (0.5 + 0.5 * math.sin(t * 13.0))
+      rl.draw_rectangle_gradient_v(int(rect.x), int(rect.y - 4), int(rect.width), 92,
+                                   rl.Color(206, 6, 24, int(58 * alpha * pulse)), rl.Color(206, 6, 24, 0))
     elif is_prompt:
-      band_h = 84
-      rl.draw_rectangle_gradient_v(
-        int(rect.x),
-        int(rect.y + rect.height - band_h - 14),
-        int(rect.width),
-        band_h + 14,
-        rl.Color(220, 95, 0, 0),
-        rl.Color(235, 105, 0, int(215 * alpha)),
-      )
-      self._draw_banner_text(rect, alert, rect.y + rect.height - band_h + 6, band_h, alpha, big=False)
-    else:
-      # Soft / normal alert: compact bottom pill leaving the expressive eyes unobstructed
-      band_h = 66
-      pill = rl.Rectangle(rect.x + 24, rect.y + rect.height - band_h - 8, rect.width - 48, band_h)
-      rl.draw_rectangle_rounded(pill, 0.38, 12, rl.Color(24, 28, 34, int(215 * alpha)))
-      rl.draw_rectangle_rounded_lines_ex(pill, 0.38, 12, 2.0, rl.Color(255, 255, 255, int(45 * alpha)))
-      self._draw_banner_text(rect, alert, pill.y + 6, band_h - 8, alpha, big=False)
+      rl.draw_rectangle_gradient_v(int(rect.x), int(rect.y - 4), int(rect.width), 86,
+                                   rl.Color(236, 108, 12, int(46 * alpha)), rl.Color(236, 108, 12, 0))
 
+    self._draw_alert_text(rect, alert, alpha, slide, is_critical)
     return alpha
 
-  def _draw_banner_text(
-    self,
-    rect: rl.Rectangle,
-    alert: Alert,
-    top_y: float,
-    band_h: float,
-    alpha: float,
-    big: bool,
-  ) -> None:
+  def _draw_alert_text(self, rect: rl.Rectangle, alert: Alert, alpha: float, slide: float,
+                       critical: bool) -> None:
     text1 = alert.text1.lower()
     text2 = alert.text2.lower()
+    top = rect.y + 8.0 + slide
 
-    if big:
-      font1 = 42 if len(text1) <= 18 else 34
+    if critical:
+      font1 = 34 if len(text1) <= 18 else (29 if len(text1) <= 25 else 24)
+      color1 = rl.Color(255, 104, 112, int(250 * alpha))
+    elif alert.status == AlertStatus.userPrompt:
+      font1 = 32 if len(text1) <= 20 else 27
+      color1 = rl.Color(255, 206, 158, int(248 * alpha))
     else:
-      font1 = 34 if len(text1) <= 22 else 28
+      font1 = 31 if len(text1) <= 22 else 25
+      color1 = rl.Color(255, 255, 255, int(248 * alpha))
 
-    margin_x = 34
-    w = rect.width - margin_x * 2
+    margin_x = 26.0
+    w = rect.width - margin_x * 2.0
 
     self._text1_label.set_text(text1)
     self._text1_label.set_font_size(font1)
-    self._text1_label.set_text_color(rl.Color(255, 255, 255, int(245 * alpha)))
-    self._text1_label.render(rl.Rectangle(rect.x + margin_x, top_y, w, band_h))
+    self._text1_label.set_text_color(color1)
+    self._text1_label.render(rl.Rectangle(rect.x + margin_x, top, w, font1 + 4.0))
 
     if text2:
-      font2 = 24 if len(text2) <= 28 else 20
+      font2 = 24 if len(text2) <= 30 else 20
       self._text2_label.set_text(text2)
       self._text2_label.set_font_size(font2)
-      self._text2_label.set_text_color(rl.Color(255, 255, 255, int(195 * alpha)))
-      self._text2_label.render(rl.Rectangle(rect.x + margin_x, top_y + font1 + 2, w, max(24.0, band_h - font1)))
+      self._text2_label.set_text_color(rl.Color(255, 255, 255, int(185 * alpha)))
+      self._text2_label.render(rl.Rectangle(rect.x + margin_x, top + font1 * 0.92, w, font2 + 6.0))

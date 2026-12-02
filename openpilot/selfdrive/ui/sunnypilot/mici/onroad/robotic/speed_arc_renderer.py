@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.expressions import (
   PALETTE,
   display_speed_and_set_speed,
 )
+from openpilot.selfdrive.ui.sunnypilot.mici.onroad.robotic.props import draw_heart
 from openpilot.selfdrive.ui.ui_state import UIStatus
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -83,7 +84,7 @@ class SpeedArcRenderer:
       )
     elif cruising_smoothly:
       heart_r = 10.0 * (1.0 + 0.10 * math.sin(t * 4.5))
-      self._draw_tiny_heart(cx, rect.y + 30 + float_y * 0.5, heart_r, rl.Color(255, 118, 168, int(240 * alpha)))
+      draw_heart(cx, rect.y + 30 + float_y * 0.5, heart_r, rl.Color(255, 118, 168, int(240 * alpha)))
     elif set_speed is not None:
       max_lbl = f"{tr('MAX')} {set_speed}"
       lbl_sz = measure_text_cached(self._font_medium, max_lbl, self.UNIT_FONT_SIZE)
@@ -202,17 +203,3 @@ class SpeedArcRenderer:
       )
     else:
       rl.draw_circle(int(x + 10), int(y + 12), 5.5, rl.Color(sr, sg, sb, int(200 * dot_pulse * alpha)))
-
-  def _draw_tiny_heart(self, cx: float, cy: float, radius: float, color: rl.Color) -> None:
-    scale = radius / 16.0
-    n_pts = 32
-    pts: list[rl.Vector2] = []
-    for i in range(n_pts):
-      ang = (i / n_pts) * math.tau
-      s = math.sin(ang)
-      hx = 16.0 * (s * s * s)
-      hy = -(13.0 * math.cos(ang) - 5.0 * math.cos(2.0 * ang) - 2.0 * math.cos(3.0 * ang) - math.cos(4.0 * ang)) - 2.2
-      pts.append(rl.Vector2(cx + hx * scale, cy + hy * scale))
-    center = rl.Vector2(cx, cy + radius * 0.05)
-    fan = [center, *reversed(pts), pts[-1]]
-    rl.draw_triangle_fan(fan, len(fan), color)

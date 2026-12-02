@@ -284,7 +284,7 @@ class GuiApplication(GuiApplicationExt):
       atexit.register(self.close)
 
       if ENABLE_VSYNC:
-        rl.set_config_flags(rl.ConfigFlags.FLAG_VSYNC_HINT)
+        rl.set_config_flags(rl.ConfigFlags.FLAG_VSYNC_HINT | rl.ConfigFlags.FLAG_MSAA_4X_HINT)
 
       rl.init_window(self._scaled_width, self._scaled_height, title)
       # past window setup, raylib logs every file, image and texture it loads at INFO (~450 lines, 330 kB per UI start).
