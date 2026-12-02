@@ -95,6 +95,9 @@ class WifiDirectTransport:
     kv = dict(line.split("=", 1) for line in status_out.splitlines() if "=" in line)
     ssid = kv.get("ssid", f"DIRECT-{session_id[:6]}")
     passphrase = subprocess.run(["wpa_cli", "-i", iface, "p2p_get_passphrase"], capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+    if not passphrase or passphrase == "FAIL":
+      passphrase = secrets.token_urlsafe(12)
+      subprocess.run(["wpa_cli", "-i", iface, "set_network", "0", "psk", f'"{passphrase}"'], capture_output=True, text=True, timeout=5, check=False)
 
     subprocess.run(["sudo", "ip", "addr", "replace", f"{P2P_DIRECT_IP}/24", "dev", iface], check=False, timeout=5)
     subprocess.run(["sudo", "ip", "link", "set", iface, "up"], check=False, timeout=5)
