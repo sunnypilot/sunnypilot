@@ -8,7 +8,7 @@ import urllib.error
 from urllib.parse import urlparse
 from enum import IntEnum
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.common.hardware import HARDWARE
@@ -126,10 +126,9 @@ class Setup(Widget):
     self._downloading_body_label = Label("Downloading...", TITLE_FONT_SIZE, FontWeight.MEDIUM, text_padding=20)
 
     try:
-      with open("/sys/class/hwmon/hwmon1/in1_input") as f:
-        voltage = float(f.read().strip()) / 1000.0
-        if voltage < 7:
-          self.state = SetupState.LOW_VOLTAGE
+      voltage = HARDWARE.get_voltage() / 1000.0
+      if voltage < 7:
+        self.state = SetupState.LOW_VOLTAGE
     except (FileNotFoundError, ValueError):
       self.state = SetupState.LOW_VOLTAGE
 
@@ -408,6 +407,8 @@ class Setup(Widget):
       if e.code == 409:
         error_msg = e.read().decode("utf-8")
         self.download_failed(self.download_url, error_msg)
+      else:
+        self.download_failed(self.download_url, f"Server error ({e.code}).")
     except Exception:
       error_msg = "Ensure the entered URL is valid, and the device's internet connection is good."
       self.download_failed(self.download_url, error_msg)

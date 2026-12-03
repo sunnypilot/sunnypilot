@@ -13,7 +13,7 @@ ButtonType = car.CarState.ButtonEvent.Type
 @parameterized_class(('pcm_cruise', 'pcm_cruise_speed'), [(False, True)])
 class TestCustomAccIncrements(TestVCruiseHelper):
   def setup_method(self):
-    TestVCruiseHelper.openpilot_setup_method(self)
+    super().openpilot_setup_method()
     self.params = Params()
     self.reset_custom_params()
 
