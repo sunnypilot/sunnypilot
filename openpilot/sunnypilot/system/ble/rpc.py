@@ -60,6 +60,7 @@ class Rpc:
     self._telemetry = telemetry
     self._p2p_obj = p2p
     self._pending: list[tuple[str, int, float]] = []  # hotspot.start waiting for the hotspot
+    self._pending_p2p: list[tuple[str, int, object, float, float]] = []  # softap p2p.start waiting for AP
 
   def handle(self, token: str, body: bytes, grants: list[dict], this: str | None, now: float) -> tuple[dict | None, str | None]:
     # returns (response, after): response None means answered later by poll(); after "forget" drops the link
@@ -89,6 +90,20 @@ class Rpc:
     self._pending = waiting
     if self._p2p_obj is not None:
       self._p2p_obj.poll(now)
+    if self._pending_p2p:
+      p2p_waiting = []
+      for token, rid, wifi, ttl, deadline in self._pending_p2p:
+        try:
+          res = self._p2p().poll_softap_ready(wifi, ttl_sec=ttl, now=now)
+          if res is not None:
+            done.append((token, _envelope(rid, result=res)))
+          elif now >= deadline:
+            done.append((token, _envelope(rid, error=(REFUSED, "p2p start failed: SoftAP hotspot did not start"))))
+          else:
+            p2p_waiting.append((token, rid, wifi, ttl, deadline))
+        except Exception as e:
+          done.append((token, _envelope(rid, error=(REFUSED, f"p2p start failed: {e}"))))
+      self._pending_p2p = p2p_waiting
     return done
 
   def _dispatch(self, token, rid, method, args, grants, this, now):
@@ -146,6 +161,12 @@ class Rpc:
       ssid = args.get("ssid") if isinstance(args.get("ssid"), str) else None
       passphrase = args.get("passphrase") if isinstance(args.get("passphrase"), str) else None
       try:
+        if transport == "softap":
+          res, wifi_wait = self._p2p().start_softap_nonblocking(ttl_sec=ttl, now=now)
+          if res is not None:
+            return _envelope(rid, result=res), None
+          self._pending_p2p.append((token, rid, wifi_wait, ttl, now + HOTSPOT_WAIT))
+          return None, None
         return _envelope(rid, result=self._p2p().start(transport, ttl_sec=ttl, now=now, ssid=ssid, passphrase=passphrase)), None
       except (ValueError, RuntimeError, Exception) as e:
         raise _refused(f"p2p start failed: {e}") from e

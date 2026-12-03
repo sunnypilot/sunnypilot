@@ -55,6 +55,60 @@ class P2pManager:
       "wlan0_ip": wlan0_ip,
     }
 
+  def start_softap_nonblocking(self, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None):
+    """Begin SoftAP tethering without blocking; returns (result_dict, None) or (None, wifi_handle)."""
+    self.stop()
+    wifi, ready = self._softap.begin_start()
+    if ready:
+      return self._finish_softap(wifi, ttl_sec=ttl_sec, now=now), None
+    return None, wifi
+
+  def poll_softap_ready(self, wifi, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None) -> dict | None:
+    if not self._softap.is_ap_ready(wifi):
+      return None
+    return self._finish_softap(wifi, ttl_sec=ttl_sec, now=now)
+
+  def _finish_softap(self, wifi, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None) -> dict:
+    now = time.monotonic() if now is None else now
+    ttl = max(MIN_TTL_SEC, min(MAX_TTL_SEC, float(ttl_sec)))
+    session_id = secrets.token_hex(12)
+    auth_token = secrets.token_urlsafe(32)
+    active = self._softap.finish_start(wifi)
+    server = P2pTlsServer(
+      bind_host=active.bind_host,
+      port=P2P_PORT,
+      auth_token=auth_token,
+      bind_interface=active.bind_interface,
+      rpc_handler=self._rpc_handler,
+      telemetry_hub=self._telemetry,
+      on_activity=self.touch,
+    )
+    try:
+      server.start()
+    except Exception:
+      self._softap.stop()
+      raise
+    self._active = _ActiveSession(
+      session_id=session_id,
+      transport=active,
+      backend=self._softap,
+      server=server,
+      auth_token=auth_token,
+      ttl_sec=ttl,
+      expires_at=now + ttl,
+    )
+    return {
+      "session_id": session_id,
+      "transport": active.kind,
+      "peer_host": active.peer_host,
+      "peer_port": P2P_PORT,
+      "auth_token": auth_token,
+      "tls_cert_sha256": server.cert_sha256,
+      "ssid": active.ssid,
+      "passphrase": active.passphrase,
+      "ttl_sec": int(ttl),
+    }
+
   def start(self, kind: str, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None,
             ssid: str | None = None, passphrase: str | None = None) -> dict:
     now = time.monotonic() if now is None else now

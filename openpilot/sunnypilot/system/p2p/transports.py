@@ -162,16 +162,20 @@ class SoftApTransport:
     self._wifi_factory = wifi_factory
     self._started_by_us = False
 
-  def start(self, session_id: str) -> ActiveTransport:
+  @staticmethod
+  def is_ap_ready(wifi) -> bool:
+    return get_wlan0_ipv4() == SOFTAP_GATEWAY_IP and bool(wifi.tethering_password)
+
+  def begin_start(self) -> tuple[object, bool]:
     wifi = self._wifi_factory()
+    if self.is_ap_ready(wifi):
+      return wifi, True
     if not wifi.is_tethering_active():
       wifi.set_tethering_active(True)
       self._started_by_us = True
-      deadline = time.monotonic() + 20.0
-      while not wifi.is_tethering_active() and time.monotonic() < deadline:
-        time.sleep(0.25)
-      if not wifi.is_tethering_active():
-        raise RuntimeError("SoftAP hotspot did not start")
+    return wifi, False
+
+  def finish_start(self, wifi) -> ActiveTransport:
     return ActiveTransport(
       kind="softap",
       bind_host="0.0.0.0",
@@ -180,6 +184,16 @@ class SoftApTransport:
       ssid=wifi.tethering_ssid,
       passphrase=wifi.tethering_password,
     )
+
+  def start(self, session_id: str) -> ActiveTransport:
+    wifi, ready = self.begin_start()
+    if not ready:
+      deadline = time.monotonic() + 20.0
+      while not self.is_ap_ready(wifi) and time.monotonic() < deadline:
+        time.sleep(0.25)
+      if not self.is_ap_ready(wifi):
+        raise RuntimeError("SoftAP hotspot did not start")
+    return self.finish_start(wifi)
 
   def stop(self) -> None:
     if self._started_by_us:
