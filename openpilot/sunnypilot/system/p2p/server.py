@@ -166,6 +166,7 @@ class P2pTlsServer:
     family = socket.AF_INET6 if ":" in host_clean else socket.AF_INET
     sock = socket.socket(family, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     if self._bind_interface:
       try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self._bind_interface.encode())
@@ -184,66 +185,74 @@ class P2pTlsServer:
 
   async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     try:
-      head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10.0)
-    except Exception:
-      writer.close()
-      return
+      first = True
+      while True:
+        try:
+          head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10.0 if first else 60.0)
+        except Exception:
+          break
+        first = False
 
-    lines = head.decode("latin1").split("\r\n")
-    parts = lines[0].split(" ")
-    if len(parts) < 2:
-      writer.close()
-      return
-    method, target = parts[0].upper(), parts[1]
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
-      if ":" in line:
-        k, v = line.split(":", 1)
-        headers[k.strip().lower()] = v.strip()
+        lines = head.decode("latin1").split("\r\n")
+        parts = lines[0].split(" ")
+        if len(parts) < 2:
+          break
+        method, target = parts[0].upper(), parts[1]
+        headers: dict[str, str] = {}
+        for line in lines[1:]:
+          if ":" in line:
+            k, v = line.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
 
-    if not self._authorized(headers):
-      await self._send_json(writer, 401, {"error": "unauthorized"})
-      writer.close()
-      return
+        if not self._authorized(headers):
+          await self._send_json(writer, 401, {"error": "unauthorized"})
+          break
 
-    if self._on_activity is not None:
-      self._on_activity()
+        if self._on_activity is not None:
+          self._on_activity()
 
-    try:
-      if method == "GET" and target == "/v1/ping":
-        await self._send_json(writer, 200, {"ok": True})
-      elif method == "POST" and target == "/v1/rpc":
-        await self._handle_rpc(reader, writer, headers)
-      elif method == "GET" and target == "/v1/telemetry":
-        await self._handle_telemetry_ws(reader, writer, headers)
-        return
-      elif method == "CONNECT" and target.startswith("/v1/tunnel/"):
-        await self._handle_tunnel(reader, writer, target)
-        return
-      else:
-        await self._send_json(writer, 404, {"error": "not found"})
-    except Exception:
-      pass
+        keep_alive = headers.get("connection", "").lower() != "close"
+
+        try:
+          if method == "GET" and target == "/v1/ping":
+            await self._send_json(writer, 200, {"ok": True}, keep_alive=keep_alive)
+          elif method == "POST" and target == "/v1/rpc":
+            await self._handle_rpc(reader, writer, headers, keep_alive=keep_alive)
+          elif method == "GET" and target == "/v1/telemetry":
+            await self._handle_telemetry_ws(reader, writer, headers)
+            return
+          elif method == "CONNECT" and target.startswith("/v1/tunnel/"):
+            await self._handle_tunnel(reader, writer, target)
+            return
+          else:
+            await self._send_json(writer, 404, {"error": "not found"}, keep_alive=keep_alive)
+        except Exception:
+          break
+
+        if not keep_alive:
+          break
     finally:
       if not writer.is_closing():
         writer.close()
 
-  async def _send_json(self, writer: asyncio.StreamWriter, status: int, body: dict) -> None:
+  async def _send_json(self, writer: asyncio.StreamWriter, status: int, body: dict, keep_alive: bool = False) -> None:
     raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
               404: "Not Found", 502: "Bad Gateway", 503: "Service Unavailable"}.get(status, "Error")
+    conn = "keep-alive" if keep_alive else "close"
     resp = (
       f"HTTP/1.1 {status} {reason}\r\n"
       f"Content-Type: application/json\r\n"
       f"Content-Length: {len(raw)}\r\n"
-      f"Connection: close\r\n\r\n"
+      f"Connection: {conn}\r\n\r\n"
     ).encode("latin1") + raw
     writer.write(resp)
     await writer.drain()
 
-  async def _handle_rpc(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, headers: dict[str, str]) -> None:
+  async def _handle_rpc(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+                        headers: dict[str, str], keep_alive: bool = False) -> None:
     if self._rpc_handler is None:
-      await self._send_json(writer, 503, {"error": "rpc unavailable"})
+      await self._send_json(writer, 503, {"error": "rpc unavailable"}, keep_alive=keep_alive)
       return
     try:
       content_len = int(headers.get("content-length", "0"))
@@ -256,9 +265,9 @@ class P2pTlsServer:
     body = await asyncio.wait_for(reader.readexactly(content_len), timeout=10.0)
     resp = self._rpc_handler(body)
     if resp is None:
-      await self._send_json(writer, 503, {"error": "async rpc unsupported over wifi"})
+      await self._send_json(writer, 503, {"error": "async rpc unsupported over wifi"}, keep_alive=keep_alive)
       return
-    await self._send_json(writer, 200, resp)
+    await self._send_json(writer, 200, resp, keep_alive=keep_alive)
 
   async def _handle_telemetry_ws(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, headers: dict[str, str]) -> None:
     key = headers.get("sec-websocket-key")
