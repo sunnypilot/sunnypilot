@@ -4,12 +4,17 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import base64
+import gzip
 import json
 
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import ParamKeyType
 from openpilot.common.version import get_version
 from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS, is_local_param
+from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
+from openpilot.sunnypilot.sunnylink.capabilities import CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS, generate_capabilities
+from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 
 # what sunnylink's getParams reports for a key that was never set and has no default
 UNSET_VALUES = {ParamKeyType.BOOL: False, ParamKeyType.INT: 0, ParamKeyType.FLOAT: 0.0, ParamKeyType.STRING: "", ParamKeyType.JSON: {}}
@@ -90,6 +95,8 @@ class Rpc:
       return _envelope(rid, result=self._get(args)), None
     if method == "params.set":
       return _envelope(rid, result=self._set(args)), None
+    if method == "params.metadata":
+      return _envelope(rid, result=self._params_metadata()), None
     if method == "hotspot.start":
       wifi = self._wifi()
       if wifi.is_tethering_active():
@@ -167,6 +174,21 @@ class Rpc:
       except (TypeError, ValueError, KeyError) as e:
         raise _refused(f"bad value for {key}") from e
     return {"ok": list(values)}
+
+  def _params_metadata(self) -> dict:
+    try:
+      schema = generate_schema()
+      schema["capabilities"] = generate_capabilities(self._params)
+      schema["capability_labels"] = CAPABILITY_LABELS
+      schema["car_capability_fields"] = CAR_CAPABILITY_FIELDS
+      schema["default_model"] = DEFAULT_MODEL
+      schema["default_big_model"] = DEFAULT_BIG_MODEL
+      schema["chestnut_active"] = self._params.get_bool("ChestnutActive")
+      raw = json.dumps(schema, separators=(",", ":")).encode("utf-8")
+      encoded = base64.b64encode(gzip.compress(raw)).decode("utf-8")
+      return {"params_metadata": encoded}
+    except Exception as e:
+      raise _refused("params metadata unavailable") from e
 
 
 def _envelope(rid, result=None, error=None) -> dict:

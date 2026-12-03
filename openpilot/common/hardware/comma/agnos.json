@@ -56,28 +56,28 @@
   },
   {
     "name": "boot",
-    "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/boot-549c739c15904d887619440f21c5df8849b8b545d5a9eab118f967a40856cc10.img.xz",
-    "hash": "549c739c15904d887619440f21c5df8849b8b545d5a9eab118f967a40856cc10",
-    "hash_raw": "549c739c15904d887619440f21c5df8849b8b545d5a9eab118f967a40856cc10",
+    "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/boot-3bc427dd3d6c8cb13266c4d16603bf34bc76addcbbc27af2f5e347139c722675.img.xz",
+    "hash": "3bc427dd3d6c8cb13266c4d16603bf34bc76addcbbc27af2f5e347139c722675",
+    "hash_raw": "3bc427dd3d6c8cb13266c4d16603bf34bc76addcbbc27af2f5e347139c722675",
     "size": 47855616,
     "sparse": false,
     "full_check": true,
     "has_ab": true,
-    "ondevice_hash": "7d0a8ec435d9840fa010b2661fd3588993b756e6d09501b934573d3c89896b3f"
+    "ondevice_hash": "852384fd7c5f5084972d4a906991313ad1fbcf4eb3af4b956663e5f9ede037e0"
   },
   {
     "name": "system",
-    "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/system-a228d9f809d80ac733c6c86b3bf0428cc8455c03ce4b8718610978413a3e7016.img.xz",
-    "hash": "1b4a360c5bd0ba30c50dbcf7d6a180b602fe7ff20989aab1d4252661fa28be6e",
-    "hash_raw": "a228d9f809d80ac733c6c86b3bf0428cc8455c03ce4b8718610978413a3e7016",
+    "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/system-ab9161a3266c81245a2d31bc75166ccdea7135d37d2b89a2db4dbe95e37ad0b2.img.xz",
+    "hash": "e826d00ffd6104fdf3525c885e4cdeed121becb912f723a7d0d44fcecc53b2fc",
+    "hash_raw": "ab9161a3266c81245a2d31bc75166ccdea7135d37d2b89a2db4dbe95e37ad0b2",
     "size": 2147483648,
     "sparse": true,
     "full_check": false,
     "has_ab": true,
-    "ondevice_hash": "5bbe888093d4b5468fe2707723bc519f0334dbc9f236281602811af4534ff7c6",
+    "ondevice_hash": "63872151f6a67d30546a0f195ffd0fcfacc7756d3b7ab872c3ed09377782a0d3",
     "alt": {
-      "hash": "a228d9f809d80ac733c6c86b3bf0428cc8455c03ce4b8718610978413a3e7016",
-      "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/system-a228d9f809d80ac733c6c86b3bf0428cc8455c03ce4b8718610978413a3e7016.img",
+      "hash": "ab9161a3266c81245a2d31bc75166ccdea7135d37d2b89a2db4dbe95e37ad0b2",
+      "url": "https://huggingface.co/sunnypilot/agnos-ci/resolve/main/pr-20/system-ab9161a3266c81245a2d31bc75166ccdea7135d37d2b89a2db4dbe95e37ad0b2.img",
       "size": 2147483648
     }
   }
