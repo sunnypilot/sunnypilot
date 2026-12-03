@@ -26,19 +26,23 @@ class ActiveTransport:
   passphrase: str | None = None
 
 
-def get_wlan0_ipv4() -> str | None:
+def get_wlan0_raw_ipv4() -> str | None:
   try:
     out = subprocess.run(
       ["ip", "-4", "-o", "addr", "show", "dev", "wlan0"],
       capture_output=True, text=True, timeout=3, check=False,
     ).stdout
     m = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/", out)
-    ip = m.group(1) if m else None
-    if ip is None or ip == SOFTAP_GATEWAY_IP:
-      return None
-    return ip
+    return m.group(1) if m else None
   except (OSError, subprocess.SubprocessError):
     return None
+
+
+def get_wlan0_ipv4() -> str | None:
+  ip = get_wlan0_raw_ipv4()
+  if ip is None or ip == SOFTAP_GATEWAY_IP:
+    return None
+  return ip
 
 
 def _list_p2p_go_interfaces() -> list[str]:
@@ -164,7 +168,7 @@ class SoftApTransport:
 
   @staticmethod
   def is_ap_ready(wifi) -> bool:
-    return get_wlan0_ipv4() == SOFTAP_GATEWAY_IP
+    return get_wlan0_raw_ipv4() == SOFTAP_GATEWAY_IP
 
   @staticmethod
   def _read_creds(wifi) -> tuple[str, str]:
