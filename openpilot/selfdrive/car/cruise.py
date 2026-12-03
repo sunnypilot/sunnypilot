@@ -113,8 +113,23 @@ class VCruiseHelper(VCruiseHelperSP):
     if self.update_speed_limit_assist_pre_active_confirmed(button_type):
       return
 
+    button_long_press = long_press
     long_press, v_cruise_delta = VCruiseHelperSP.update_v_cruise_delta(self, long_press, v_cruise_delta)
-    if long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
+    v_cruise_old = self.v_cruise_kph
+    slc_target = self.speed_limit_final_last_kph
+    snap_tolerance = 0.05
+
+    # A short button press can select the active SLC target, including its offset.
+    slc_target_is_current = self.speed_limit_assist_enabled and self.has_speed_limit and abs(self.v_cruise_kph - slc_target) <= snap_tolerance
+    nearest_slc_step = (CRUISE_NEAREST_FUNC[button_type](slc_target / v_cruise_delta) * v_cruise_delta
+                        if v_cruise_delta > 0 else slc_target)
+    slc_target_replaces_step = not button_long_press and slc_target_is_current
+
+    if slc_target_replaces_step:
+      # If the target nearly matches the next normal step, skip that duplicate step.
+      skip_replaced_step = abs(slc_target - nearest_slc_step) < v_cruise_delta / 4.
+      self.v_cruise_kph = nearest_slc_step + (v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type] if skip_replaced_step else 0.)
+    elif long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
       self.v_cruise_kph = CRUISE_NEAREST_FUNC[button_type](self.v_cruise_kph / v_cruise_delta) * v_cruise_delta
     else:
       self.v_cruise_kph += v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type]
@@ -122,6 +137,23 @@ class VCruiseHelper(VCruiseHelperSP):
     # If set is pressed while overriding, clip cruise speed to minimum of vEgo
     if CS.gasPressed and button_type in (ButtonType.decelCruise, ButtonType.setCruise):
       self.v_cruise_kph = max(self.v_cruise_kph, CS.vEgo * CV.MS_TO_KPH)
+
+    if self.speed_limit_assist_enabled and self.has_speed_limit:
+      snap_to_target = False
+
+      if button_type == ButtonType.accelCruise and v_cruise_old < slc_target < self.v_cruise_kph and abs(v_cruise_old - slc_target) > snap_tolerance:
+        snap_to_target = True
+      elif button_type == ButtonType.decelCruise and v_cruise_old > slc_target > self.v_cruise_kph and abs(v_cruise_old - slc_target) > snap_tolerance:
+        snap_to_target = True
+      elif not button_long_press and button_type == ButtonType.accelCruise and v_cruise_old < self.v_cruise_kph < slc_target and \
+          slc_target - self.v_cruise_kph < v_cruise_delta / 3.:
+        snap_to_target = True
+      elif not button_long_press and button_type == ButtonType.decelCruise and v_cruise_old > self.v_cruise_kph > slc_target and \
+          self.v_cruise_kph - slc_target < v_cruise_delta / 3.:
+        snap_to_target = True
+
+      if snap_to_target:
+        self.v_cruise_kph = slc_target
 
     self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
 
