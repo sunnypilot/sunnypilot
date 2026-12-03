@@ -96,17 +96,32 @@ class WifiDirectTransport:
 
     self._conn_name = f"sunnylink-p2p-{session_id[:6]}"
     subprocess.run(["nmcli", "con", "delete", self._conn_name], capture_output=True, timeout=5, check=False)
-    subprocess.run(["nmcli", "dev", "wifi", "rescan", "ifname", "wlan0"], capture_output=True, timeout=8, check=False)
+
+    # Create a connection profile with wifi.hidden=yes so wpa_supplicant actively probe-requests
+    # the brand-new P2P GO SSID instead of failing on NetworkManager's stale scan cache.
+    add_proc = subprocess.run(
+      [
+        "nmcli", "con", "add",
+        "type", "wifi",
+        "ifname", "wlan0",
+        "con-name", self._conn_name,
+        "ssid", ssid,
+        "wifi.hidden", "yes",
+        "wifi-sec.key-mgmt", "wpa-psk",
+        "wifi-sec.psk", passphrase,
+        "autoconnect", "no",
+      ],
+      capture_output=True, text=True, timeout=8, check=False,
+    )
+    if add_proc.returncode != 0:
+      err = (add_proc.stderr or add_proc.stdout).strip()
+      self.stop()
+      raise RuntimeError(f"Wi-Fi Direct profile creation failed: {err}")
 
     last_err = ""
-    for _ in range(3):
+    for _ in range(2):
       proc = subprocess.run(
-        [
-          "nmcli", "dev", "wifi", "connect", ssid,
-          "password", passphrase,
-          "ifname", "wlan0",
-          "name", self._conn_name,
-        ],
+        ["nmcli", "con", "up", self._conn_name, "ifname", "wlan0"],
         capture_output=True, text=True, timeout=15, check=False,
       )
       if proc.returncode == 0:
