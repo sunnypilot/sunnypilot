@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 
 from dataclasses import dataclass
 from enum import StrEnum
+import math
 import raylib_nb as rl
 
 from openpilot.cereal import custom
@@ -100,6 +101,9 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     self.speed_limit_offset = 0.0
     self.speed_limit_valid = False
     self.speed_limit_last_valid = False
+    self.speed_limit_unlimited = False
+    self.speed_limit_last_unlimited = False
+    self.speed_limit_ahead_unlimited = False
     self.speed_limit_final_last = 0.0
     self.speed_limit_source = SpeedLimitSource.none
     self.speed_limit_assist_state = AssistState.disabled
@@ -142,6 +146,8 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       self.speed_limit_offset = resolver.speedLimitOffset * self.speed_conv
       self.speed_limit_valid = resolver.speedLimitValid
       self.speed_limit_last_valid = resolver.speedLimitLastValid
+      self.speed_limit_unlimited = resolver.speedLimitUnlimited
+      self.speed_limit_last_unlimited = resolver.speedLimitLastUnlimited
       self.speed_limit_final_last = resolver.speedLimitFinalLast * self.speed_conv
       self.speed_limit_source = resolver.source
       self.speed_limit_assist_state = assist.state
@@ -149,6 +155,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     if sm.updated["liveMapDataSP"]:
       lmd = sm["liveMapDataSP"]
       self.speed_limit_ahead_valid = lmd.speedLimitAheadValid
+      self.speed_limit_ahead_unlimited = lmd.speedLimitAheadUnlimited
       self.speed_limit_ahead = lmd.speedLimitAhead * self.speed_conv
       self.speed_limit_ahead_dist = lmd.speedLimitAheadDistance
 
@@ -198,6 +205,9 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
         self._draw_ahead_info(sign_rect)
 
   def _draw_sign_main(self, rect, alpha=1.0):
+    if self.speed_limit_last_unlimited and (self.speed_limit_valid or self.speed_limit_last_valid):
+      self._render_unlimited(rect, alpha)
+      return
     speed_limit_warning_enabled = ui_state.speed_limit_mode is not None and ui_state.speed_limit_mode >= SpeedLimitMode.warning
     has_limit = self.speed_limit_valid or self.speed_limit_last_valid
     is_overspeed = has_limit and round(self.speed_limit_final_last) < round(self.speed)
@@ -218,6 +228,22 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       self._render_vienna(rect, limit_str, sub_text, txt_color, has_limit, alpha)
     else:
       self._render_mutcd(rect, limit_str, sub_text, txt_color, has_limit, alpha)
+
+  @staticmethod
+  def _render_unlimited(rect, alpha=1.0):
+    center = rl.Vector2(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    radius = (rect.width + 18) / 2
+    # German sign 282: a white disc with a black ring and five thin black stripes
+    # bunched across the centre, running from ring to ring.
+    black = rl.fade(Colors.BLACK, alpha)
+    rl.draw_circle_v(center, radius, rl.fade(Colors.WHITE, alpha))
+    rl.draw_ring(center, radius * .88, radius * .94, 0, 360, 72, black)
+    for offset in (-.12, -.06, 0., .06, .12):
+      normal = offset * radius
+      half_chord = math.sqrt((radius * .88) ** 2 - normal ** 2)
+      x, y = center.x + normal / math.sqrt(2), center.y + normal / math.sqrt(2)
+      delta = half_chord / math.sqrt(2)
+      rl.draw_line_ex(rl.Vector2(x - delta, y + delta), rl.Vector2(x + delta, y - delta), radius * .03, black)
 
   def _draw_pre_active_arrow(self, sign_rect):
     _, txt_icon, icon_alpha, _, _ = SpeedLimitAlertRenderer.speed_limit_pre_active_icon_helper(self)
@@ -286,6 +312,8 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       self._draw_text_centered(self.font_bold, sub, int(box_sz * f_scale), rl.Vector2(s_rect.x + box_sz / 2, s_rect.y + box_sz / 2), white)
 
   def _draw_ahead_info(self, sign_rect):
+    if self.speed_limit_ahead_unlimited:
+      return
     source_is_map = self.speed_limit_source == SpeedLimitSource.map
     valid = self.speed_limit_ahead_valid and self.speed_limit_ahead > 0 and self.speed_limit_ahead != self.speed_limit
 

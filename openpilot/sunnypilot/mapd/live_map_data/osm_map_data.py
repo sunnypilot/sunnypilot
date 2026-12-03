@@ -13,6 +13,7 @@ from openpilot.sunnypilot.mapd.live_map_data.corridor import (
   MAX_POSITION_DISTANCE_M, closest_progress, first_reversal_progress, road_geometry_window,
 )
 from openpilot.sunnypilot.navd.helpers import Coordinate
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.unlimited import is_unlimited_map_limit
 
 
 class OsmMapData(BaseMapData):
@@ -72,6 +73,14 @@ class OsmMapData(BaseMapData):
 
   def get_current_speed_limit(self) -> float:
     return float(self.mem_params.get("MapSpeedLimit") or 0.0) if self._native_direction_valid() else 0.0
+
+  def get_speed_limit_unlimited(self, ahead: bool = False) -> bool:
+    if not self._native_direction_valid():
+      return False
+    if ahead:
+      next_limit = self.mem_params.get("NextMapSpeedLimit") or {}
+      return is_unlimited_map_limit(next_limit.get('speedlimit', 0.0))
+    return is_unlimited_map_limit(float(self.mem_params.get("MapSpeedLimit") or 0.0))
 
   def get_current_road_name(self) -> str:
     return str(self.mem_params.get("RoadName") or "")

@@ -15,6 +15,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.unlimited import is_unlimited_car_limit, UNLIMITED_TARGET_MS
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
@@ -73,6 +74,13 @@ class SpeedLimitResolver:
     self.speed_limit_final = 0.
     self.speed_limit_final_last = 0.
     self.speed_limit_offset = 0.
+    self.speed_limit_unlimited = False
+    self.speed_limit_last_unlimited = False
+    self.car_limit_unlimited = False
+    self.map_limit_unlimited = False
+    self.map_ahead_unlimited = False
+    self._map_current_unlimited = False
+    self._map_current_speed_limit = 0.
 
   def update_speed_limit_states(self) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -80,6 +88,7 @@ class SpeedLimitResolver:
     if self.speed_limit > 0.:
       self.speed_limit_last = self.speed_limit
       self.speed_limit_final_last = self.speed_limit_final
+      self.speed_limit_last_unlimited = self.speed_limit_unlimited
 
   @property
   def speed_limit_valid(self) -> bool:
@@ -96,13 +105,16 @@ class SpeedLimitResolver:
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
 
-  def _get_speed_limit_offset(self) -> float:
+  def _get_speed_limit_offset(self, speed_limit: float | None = None, unlimited: bool = False) -> float:
+    if unlimited:
+      return 0.
+    speed_limit = self.speed_limit if speed_limit is None else speed_limit
     if self.offset_type == OffsetType.off:
       return 0
     elif self.offset_type == OffsetType.fixed:
       return float(self.offset_value * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
     elif self.offset_type == OffsetType.percentage:
-      return float(self.offset_value * 0.01 * self.speed_limit)
+      return float(self.offset_value * 0.01 * speed_limit)
     else:
       raise NotImplementedError("Offset not supported")
 
@@ -112,11 +124,16 @@ class SpeedLimitResolver:
 
   def _get_from_car_state(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.car)
-    self.limit_solutions[SpeedLimitSource.car] = sm['carStateSP'].speedLimit
+    car_limit = sm['carStateSP'].speedLimit
+    self.car_limit_unlimited = is_unlimited_car_limit(car_limit)
+    self.limit_solutions[SpeedLimitSource.car] = UNLIMITED_TARGET_MS if self.car_limit_unlimited else car_limit
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.map)
+    self._map_current_speed_limit = 0.
+    self.map_limit_unlimited = self.map_ahead_unlimited = False
+    self._map_current_unlimited = False
     self._process_map_data(sm)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
@@ -129,6 +146,12 @@ class SpeedLimitResolver:
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
+    self.map_limit_unlimited = speed_limit > 0. and map_data.speedLimitUnlimited
+    self.map_ahead_unlimited = next_speed_limit > 0. and map_data.speedLimitAheadUnlimited
+    self._map_current_unlimited = self.map_limit_unlimited
+    speed_limit = UNLIMITED_TARGET_MS if self.map_limit_unlimited else speed_limit
+    next_speed_limit = UNLIMITED_TARGET_MS if self.map_ahead_unlimited else next_speed_limit
+    self._map_current_speed_limit = speed_limit
 
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 
@@ -150,6 +173,7 @@ class SpeedLimitResolver:
       if distance_to_speed_limit_ahead <= adapt_distance:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
+        self.map_limit_unlimited = self.map_ahead_unlimited
 
   def _get_source_solution_according_to_policy(self) -> custom.LongitudinalPlanSP.SpeedLimit.Source:
     sources_for_policy = self._policy_to_sources_map[Policy(self.policy)]
@@ -173,6 +197,8 @@ class SpeedLimitResolver:
     self._get_from_map_data(sm)
 
     source = self._get_source_solution_according_to_policy()
+    self.speed_limit_unlimited = (self.car_limit_unlimited if source == SpeedLimitSource.car else
+                                  self.map_limit_unlimited if source == SpeedLimitSource.map else False)
     speed_limit = self.limit_solutions[source] if source else 0.
     distance = self.distance_solutions[source] if source else 0.
 
@@ -183,7 +209,7 @@ class SpeedLimitResolver:
     self.update_params()
 
     self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)
-    self.speed_limit_offset = self._get_speed_limit_offset()
+    self.speed_limit_offset = self._get_speed_limit_offset(unlimited=self.speed_limit_unlimited)
 
     self.update_speed_limit_states()
 
