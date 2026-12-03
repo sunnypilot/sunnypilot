@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import base64
 import gzip
 import json
+import time
 
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import ParamKeyType
@@ -52,12 +53,14 @@ def _default_wifi():
 
 
 class Rpc:
-  def __init__(self, params, wifi=None, telemetry=None):
+  def __init__(self, params, wifi=None, telemetry=None, p2p=None):
     self._params = params
     self._wifi_factory = wifi or _default_wifi
     self._wifi_obj = None
     self._telemetry = telemetry
+    self._p2p_obj = p2p
     self._pending: list[tuple[str, int, float]] = []  # hotspot.start waiting for the hotspot
+    self._pending_p2p: list[tuple[str, int, object, float, float]] = []  # softap p2p.start waiting for AP
 
   def handle(self, token: str, body: bytes, grants: list[dict], this: str | None, now: float) -> tuple[dict | None, str | None]:
     # returns (response, after): response None means answered later by poll(); after "forget" drops the link
@@ -85,6 +88,22 @@ class Rpc:
       else:
         waiting.append((token, rid, deadline))
     self._pending = waiting
+    if self._p2p_obj is not None:
+      self._p2p_obj.poll(now)
+    if self._pending_p2p:
+      p2p_waiting = []
+      for token, rid, wifi, ttl, deadline in self._pending_p2p:
+        try:
+          res = self._p2p().poll_softap_ready(wifi, ttl_sec=ttl, now=now)
+          if res is not None:
+            done.append((token, _envelope(rid, result=res)))
+          elif now >= deadline:
+            done.append((token, _envelope(rid, error=(REFUSED, "p2p start failed: SoftAP hotspot did not start"))))
+          else:
+            p2p_waiting.append((token, rid, wifi, ttl, deadline))
+        except Exception as e:
+          done.append((token, _envelope(rid, error=(REFUSED, f"p2p start failed: {e}"))))
+      self._pending_p2p = p2p_waiting
     return done
 
   def _dispatch(self, token, rid, method, args, grants, this, now):
@@ -132,7 +151,49 @@ class Rpc:
         raise _refused("topics must be a list of names")
       self._telemetry.unsubscribe(token, topics)
       return _envelope(rid, result={"ok": True}), None
+    if method == "p2p.capabilities":
+      return _envelope(rid, result=self._p2p().capabilities()), None
+    if method == "p2p.start":
+      transport = args.get("transport")
+      if not isinstance(transport, str):
+        raise _refused("transport must be a string")
+      ttl = args.get("ttl_sec", 90.0)
+      ssid = args.get("ssid") if isinstance(args.get("ssid"), str) else None
+      passphrase = args.get("passphrase") if isinstance(args.get("passphrase"), str) else None
+      try:
+        if transport == "softap":
+          res, wifi_wait = self._p2p().start_softap_nonblocking(ttl_sec=ttl, now=now)
+          if res is not None:
+            return _envelope(rid, result=res), None
+          self._pending_p2p.append((token, rid, wifi_wait, ttl, now + HOTSPOT_WAIT))
+          return None, None
+        return _envelope(rid, result=self._p2p().start(transport, ttl_sec=ttl, now=now, ssid=ssid, passphrase=passphrase)), None
+      except (ValueError, RuntimeError, Exception) as e:
+        raise _refused(f"p2p start failed: {e}") from e
+    if method == "p2p.keepalive":
+      sid = args.get("session_id")
+      if not isinstance(sid, str):
+        raise _refused("session_id required")
+      ttl = args.get("ttl_sec", 90.0)
+      try:
+        return _envelope(rid, result=self._p2p().keepalive(sid, ttl_sec=ttl, now=now)), None
+      except KeyError as e:
+        raise _refused(str(e)) from e
+    if method == "p2p.stop":
+      sid = args.get("session_id")
+      self._p2p().stop(sid if isinstance(sid, str) else None)
+      return _envelope(rid, result={"ok": True}), None
     raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
+
+  def _p2p(self):
+    if self._p2p_obj is None:
+      from openpilot.sunnypilot.system.p2p.manager import P2pManager
+      self._p2p_obj = P2pManager(self._wifi, rpc_handler=self._handle_p2p_rpc, telemetry_hub=self._telemetry)
+    return self._p2p_obj
+
+  def _handle_p2p_rpc(self, body: bytes) -> dict | None:
+    resp, _ = self.handle("lan-wifi", body, [], None, time.monotonic())
+    return resp
 
   def _wifi(self):
     if self._wifi_obj is None:
@@ -146,7 +207,7 @@ class Rpc:
     return {"ssid": wifi.tethering_ssid, "password": wifi.tethering_password}
 
   def _status(self, grants: list[dict]) -> dict:
-    caps = ["ssh"]
+    caps = ["ssh", "p2p"]
     if self._telemetry is not None:
       caps.append("telemetry")
     return {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
