@@ -42,14 +42,17 @@ def setup_sm_mock(mocker):
   live_map_data = create_mock({
     'speedLimit': live_map_data_limit,
     'speedLimitValid': True,
+    'speedLimitUnlimited': False,
     'speedLimitAhead': 0.,
     'speedLimitAheadValid': 0.,
     'speedLimitAheadDistance': 0.,
+    'speedLimitAheadUnlimited': False,
   }, mocker)
   gps_data = create_mock({
-    'unixTimestampMillis': time.monotonic() * 1e3,
+    'unixTimestampMillis': 1_700_000_000_000,  # wall-clock time, unrelated to the monotonic clock
   }, mocker)
   sm_mock = mocker.MagicMock()
+  sm_mock.recv_time = dict.fromkeys(('gpsLocation', 'liveMapDataSP'), time.monotonic())
   sm_mock.__getitem__.side_effect = lambda key: {
     'carState': car_state,
     'liveMapDataSP': live_map_data,
@@ -75,6 +78,44 @@ def resolver_class():
 
 
 class TestSpeedLimitResolverValidation(OpenpilotTestCase):
+
+  def test_small_target_jitter_is_held_briefly_while_assist_is_slowing(self):
+    resolver = SpeedLimitResolver()
+    resolver.speed_limit = 50 * CV.KPH_TO_MS
+    resolver.speed_limit_offset = 0.
+    resolver.v_ego = 40 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states()
+    assert resolver.speed_limit_final_last == 50 * CV.KPH_TO_MS
+
+    resolver.speed_limit = 50.5 * CV.KPH_TO_MS
+    resolver.v_ego = 55 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states(hold_lower_limit=True)
+    assert resolver.speed_limit_final_last == 50 * CV.KPH_TO_MS
+
+    resolver.speed_limit_target_hold_started_at = time.monotonic() - 2
+    resolver.update_speed_limit_states(hold_lower_limit=True)
+    assert resolver.speed_limit_final_last == 50.5 * CV.KPH_TO_MS
+
+  def test_distinct_higher_speed_limit_is_not_held_while_active(self):
+    resolver = SpeedLimitResolver()
+    resolver.speed_limit = 50 * CV.KPH_TO_MS
+    resolver.v_ego = 55 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states()
+
+    resolver.speed_limit = 130 * CV.KPH_TO_MS
+    resolver.v_ego = 55 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states(hold_lower_limit=True)
+    assert resolver.speed_limit_final_last == 130 * CV.KPH_TO_MS
+
+  def test_higher_target_is_not_held_during_gas_override(self):
+    resolver = SpeedLimitResolver()
+    resolver.speed_limit = 50 * CV.KPH_TO_MS
+    resolver.v_ego = 55 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states()
+
+    resolver.speed_limit = 50.5 * CV.KPH_TO_MS
+    resolver.update_speed_limit_states(hold_lower_limit=False)
+    assert resolver.speed_limit_final_last == 50.5 * CV.KPH_TO_MS
 
   @parameterized.expand(list(Policy), names=["policy"])
   def test_initial_state(self, resolver_class, policy):
@@ -139,13 +180,31 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
 
   @parameterized.expand(list(Policy), names=["policy"])
   def test_old_map_data_ignored(self, resolver_class, policy, mocker):
-    resolver = resolver_class()
-    resolver.policy = policy
-    sm_mock = mocker.MagicMock()
-    sm_mock['gpsLocation'].unixTimestampMillis = (time.monotonic() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
-    resolver._get_from_map_data(sm_mock)
-    assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
-    assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+    for stale_service in ('gpsLocation', 'liveMapDataSP'):
+      resolver = resolver_class()
+      resolver.policy = policy
+      sm_mock = setup_sm_mock(mocker)
+      sm_mock.recv_time[stale_service] -= 2 * LIMIT_MAX_MAP_DATA_AGE
+      resolver._get_from_map_data(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
+      assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_lower_limit_ahead_is_used_before_the_sign_while_moving(self, mocker):
+    for distance, expected_kph in ((450., 100), (350., 70)):
+      resolver = SpeedLimitResolver()
+      resolver.policy = Policy.map_data_only
+      resolver.lookahead_lower_limits = True
+      resolver.lookahead_speed_factor_down = 4.
+
+      sm_mock = setup_sm_mock(mocker)
+      map_data = sm_mock['liveMapDataSP']
+      map_data.speedLimit = 100 * CV.KPH_TO_MS
+      map_data.speedLimitAhead = 70 * CV.KPH_TO_MS
+      map_data.speedLimitAheadValid = True
+      map_data.speedLimitAheadDistance = distance
+
+      resolver.update(100 * CV.KPH_TO_MS, sm_mock)
+      assert round(resolver.speed_limit * CV.MS_TO_KPH) == expected_kph
 
   def test_unlimited_map_limit_targets_130_without_offset(self, mocker):
     resolver = SpeedLimitResolver()
@@ -165,3 +224,25 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert resolver.speed_limit_unlimited
     assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
     assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 130
+
+  def test_upcoming_lower_limit_used_without_current_map_limit(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_lower_limits = True
+    resolver.lookahead_speed_factor_down = 4.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 0.
+    map_data.speedLimitValid = False
+    map_data.speedLimitUnlimited = False
+    map_data.speedLimitAhead = 25 * CV.MPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadUnlimited = False
+    map_data.speedLimitAheadDistance = 100.
+
+    resolver.update(15., sm_mock)
+
+    assert resolver.speed_limit == map_data.speedLimitAhead
+    assert resolver.source == SpeedLimitSource.map
+    assert resolver.distance > 0.

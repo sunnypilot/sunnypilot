@@ -59,10 +59,12 @@ class VCruiseHelperSP:
     # Speed Limit Assist
     self.sla_state = SpeedLimitAssistState.disabled
     self.prev_sla_state = SpeedLimitAssistState.disabled
+    self.sla_prompt_preheld_buttons = set()
     self.has_speed_limit = False
     self.speed_limit_final_last = 0.
     self.speed_limit_final_last_kph = 0.
     self.prev_speed_limit_final_last_kph = 0.
+    self.is_metric = self.params.get_bool("IsMetric")
     self.req_plus = False
     self.req_minus = False
 
@@ -110,24 +112,44 @@ class VCruiseHelperSP:
     return enabled
 
   def update_speed_limit_assist(self, is_metric, LP_SP: custom.LongitudinalPlanSP) -> None:
+    self.is_metric = is_metric
     resolver = LP_SP.speedLimit.resolver
+    previous_sla_state = self.sla_state
+    previous_target_display = round(self.speed_limit_final_last_kph * (CV.KPH_TO_MPH if not self.is_metric else 1.))
     self.has_speed_limit = resolver.speedLimitValid or resolver.speedLimitLastValid
     self.speed_limit_final_last = LP_SP.speedLimit.resolver.speedLimitFinalLast
     self.speed_limit_final_last_kph = self.speed_limit_final_last * CV.MS_TO_KPH
     self.sla_state = LP_SP.speedLimit.assist.state
+    current_target_display = round(self.speed_limit_final_last_kph * (CV.KPH_TO_MPH if not self.is_metric else 1.))
+    if self.sla_state == SpeedLimitAssistState.preActive and (
+      previous_sla_state != SpeedLimitAssistState.preActive or current_target_display != previous_target_display
+    ):
+      self.sla_prompt_preheld_buttons = {
+        button_type for button_type in (ButtonType.accelCruise, ButtonType.decelCruise)
+        if self.enable_button_timers.get(button_type, 0) > 0
+      }
     self.req_plus, self.req_minus = compare_cluster_target(self.v_cruise_cluster_kph * CV.KPH_TO_MS,
                                                            self.speed_limit_final_last, is_metric)
 
   @property
   def speed_limit_assist_enabled(self) -> bool:
-    return self.params.get("SpeedLimitMode", return_default=True) == SpeedLimitMode.assist
+    return self.params.get("SpeedLimitMode", return_default=True) in (SpeedLimitMode.assist, SpeedLimitMode.auto)
 
   @property
   def update_speed_limit_final_last_changed(self) -> bool:
-    return self.has_speed_limit and bool(self.speed_limit_final_last_kph != self.prev_speed_limit_final_last_kph)
+    speed_conv = CV.KPH_TO_MPH if not self.is_metric else 1.
+    current_display = round(self.speed_limit_final_last_kph * speed_conv)
+    previous_display = round(self.prev_speed_limit_final_last_kph * speed_conv)
+    return self.has_speed_limit and current_display != previous_display
 
   def update_speed_limit_assist_pre_active_confirmed(self, button_type: car.CarState.ButtonEvent.Type) -> bool:
     if self.sla_state == SpeedLimitAssistState.preActive or self.prev_sla_state == SpeedLimitAssistState.preActive:
+      if button_type in self.sla_prompt_preheld_buttons:
+        self.sla_prompt_preheld_buttons.discard(button_type)
+        return False
+      if (button_type in (ButtonType.decelCruise, ButtonType.accelCruise) and self.has_speed_limit and
+          abs(self.v_cruise_cluster_kph - self.speed_limit_final_last_kph) <= 0.1):
+        return True
       if button_type == ButtonType.decelCruise and self.req_minus:
         return True
       if button_type == ButtonType.accelCruise and self.req_plus:

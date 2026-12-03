@@ -3,7 +3,7 @@ import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
-from openpilot.sunnypilot.selfdrive.car.cruise_ext import VCruiseHelperSP
+from openpilot.sunnypilot.selfdrive.car.cruise_ext import SpeedLimitAssistState, VCruiseHelperSP
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -48,6 +48,10 @@ class VCruiseHelper(VCruiseHelperSP):
     self.get_minimum_set_speed(is_metric)
 
     _enabled = self.update_enabled_state(CS, enabled)
+    if not _enabled:
+      # A disengaged interval must break the remembered SLC-active edge so
+      # re-engagement reapplies the current target on pcmCruise/non-speed cars.
+      self.prev_sla_state = SpeedLimitAssistState.disabled
 
     if CS.cruiseState.available:
       if not self.CP.pcmCruise or (not self.CP_SP.pcmCruiseSpeed and _enabled):
@@ -174,7 +178,17 @@ class VCruiseHelper(VCruiseHelperSP):
     if self.CP.pcmCruise:
       return
 
-    if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
+    pressed_buttons = {b.type.raw for b in CS.buttonEvents}
+
+    # SET while disengaged engages at the driver's current speed, without
+    # rounding to the normal cruise increment or using the configured startup speed.
+    if any(button in pressed_buttons for button in (ButtonType.decelCruise, ButtonType.setCruise)):
+      self.v_cruise_kph = np.clip(CS.vEgo * CV.MS_TO_KPH, self.v_cruise_min, V_CRUISE_MAX)
+    elif ButtonType.accelCruise in pressed_buttons and self.speed_limit_assist_enabled and self.has_speed_limit:
+      # ACCEL while disengaged selects the current SLC target. RESUME remains
+      # the explicit control for restoring the previous cruise set speed.
+      self.v_cruise_kph = np.clip(round(self.speed_limit_final_last_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
+    elif any(button in pressed_buttons for button in (ButtonType.accelCruise, ButtonType.resumeCruise)) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
       self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))

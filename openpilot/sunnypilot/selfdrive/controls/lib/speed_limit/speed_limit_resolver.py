@@ -16,10 +16,15 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.unlimited import is_unlimited_car_limit, UNLIMITED_TARGET_MS
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.slc_config import (
+  get_slc_lookahead_lower_limits,
+  get_slc_lookahead_speed_factor_down,
+)
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
 ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
+SPEED_LIMIT_TARGET_JITTER_HOLD_PERIOD = 1.0
 
 
 class SpeedLimitResolver:
@@ -74,6 +79,7 @@ class SpeedLimitResolver:
     self.speed_limit_final = 0.
     self.speed_limit_final_last = 0.
     self.speed_limit_offset = 0.
+    self.speed_limit_target_hold_started_at = None
     self.speed_limit_unlimited = False
     self.speed_limit_last_unlimited = False
     self.car_limit_unlimited = False
@@ -81,11 +87,29 @@ class SpeedLimitResolver:
     self.map_ahead_unlimited = False
     self._map_current_unlimited = False
     self._map_current_speed_limit = 0.
+    self.lookahead_lower_limits = get_slc_lookahead_lower_limits()
+    self.lookahead_speed_factor_down = get_slc_lookahead_speed_factor_down()
 
-  def update_speed_limit_states(self) -> None:
+  def update_speed_limit_states(self, hold_lower_limit: bool = False) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
+    if not hold_lower_limit or self.speed_limit <= 0.:
+      self.speed_limit_target_hold_started_at = None
 
     if self.speed_limit > 0.:
+      speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+      is_small_rise = abs(self.speed_limit_final - self.speed_limit_final_last) * speed_conv < 1.0
+      should_hold_target = (hold_lower_limit and self.speed_limit_final_last > 0. and
+                            self.speed_limit_final > self.speed_limit_final_last and
+                            self.v_ego > self.speed_limit_final_last and is_small_rise)
+      if should_hold_target:
+        now = time.monotonic()
+        if self.speed_limit_target_hold_started_at is None:
+          self.speed_limit_target_hold_started_at = now
+        if now - self.speed_limit_target_hold_started_at < SPEED_LIMIT_TARGET_JITTER_HOLD_PERIOD:
+          return
+
+      self.speed_limit_target_hold_started_at = None
+
       self.speed_limit_last = self.speed_limit
       self.speed_limit_final_last = self.speed_limit_final
       self.speed_limit_last_unlimited = self.speed_limit_unlimited
@@ -104,6 +128,8 @@ class SpeedLimitResolver:
       self.is_metric = self.params.get_bool("IsMetric")
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+      self.lookahead_lower_limits = get_slc_lookahead_lower_limits()
+      self.lookahead_speed_factor_down = get_slc_lookahead_speed_factor_down()
 
   def _get_speed_limit_offset(self, speed_limit: float | None = None, unlimited: bool = False) -> float:
     if unlimited:
@@ -137,11 +163,11 @@ class SpeedLimitResolver:
     self._process_map_data(sm)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
-    gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
-    gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
-    if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE:
+    # GPS timestamps are wall-clock time, so use receive times, which share the monotonic clock.
+    oldest_data_time = min(sm.recv_time[self._gps_location_service], sm.recv_time['liveMapDataSP'])
+    if time.monotonic() - oldest_data_time > LIMIT_MAX_MAP_DATA_AGE:
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
@@ -156,21 +182,32 @@ class SpeedLimitResolver:
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 
   def _calculate_map_data_limits(self, sm: messaging.SubMaster, speed_limit: float, next_speed_limit: float) -> None:
-    gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
-    distance_since_fix = self.v_ego * (time.monotonic() - gps_data.unixTimestampMillis * 1e-3)
-    distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_fix)
+    distance_since_map_data = self.v_ego * (time.monotonic() - sm.recv_time['liveMapDataSP'])
+    distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_map_data)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit
     self.distance_solutions[SpeedLimitSource.map] = 0.
 
-    # FIXME-SP: this is not working as expected
-    if 0. < next_speed_limit < self.v_ego:
-      adapt_time = (next_speed_limit - self.v_ego) / LIMIT_ADAPT_ACC
-      adapt_distance = self.v_ego * adapt_time + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
+    # A missing current map limit must not discard a valid, nearer upcoming
+    # restriction. Without a current map limit, use ego speed as the reference
+    # so we only promote a genuinely lower upcoming target.
+    reference_limit = speed_limit if speed_limit > 0. else self.v_ego
+    lower_limit_ahead = 0. < next_speed_limit < reference_limit
+    if lower_limit_ahead:
+      adapt_distance = 0.
+      if next_speed_limit < self.v_ego:
+        adapt_time = (next_speed_limit - self.v_ego) / LIMIT_ADAPT_ACC
+        adapt_distance = self.v_ego * adapt_time + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
+      lookahead_base_speed = speed_limit if speed_limit > 0. else next_speed_limit
+      lookahead_distance = (lookahead_base_speed * CV.MS_TO_KPH * self.lookahead_speed_factor_down
+                            if self.lookahead_lower_limits else 0.)
 
-      if distance_to_speed_limit_ahead <= adapt_distance:
+      # Use the configured speed-times-multiplier range to make the upcoming
+      # lower limit active early enough for gradual adaptation. The ordinary
+      # braking-distance trigger remains in place when lookahead is disabled.
+      if distance_to_speed_limit_ahead <= max(adapt_distance, lookahead_distance):
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
         self.map_limit_unlimited = self.map_ahead_unlimited
@@ -191,10 +228,16 @@ class SpeedLimitResolver:
 
     return SpeedLimitSource.none
 
-  def _resolve_limit_sources(self, sm: messaging.SubMaster) -> tuple[float, float, custom.LongitudinalPlanSP.SpeedLimit.Source]:
+  def _resolve_limit_sources(self, sm: messaging.SubMaster, current_only: bool = False) -> tuple[float, float, custom.LongitudinalPlanSP.SpeedLimit.Source]:
     """Get limit solutions from each data source"""
     self._get_from_car_state(sm)
     self._get_from_map_data(sm)
+
+    if current_only:
+      # Engagement accepts the present zone, never an upcoming map target.
+      self.limit_solutions[SpeedLimitSource.map] = self._map_current_speed_limit
+      self.distance_solutions[SpeedLimitSource.map] = 0.
+      self.map_limit_unlimited = self._map_current_unlimited
 
     source = self._get_source_solution_according_to_policy()
     self.speed_limit_unlimited = (self.car_limit_unlimited if source == SpeedLimitSource.car else
@@ -204,13 +247,13 @@ class SpeedLimitResolver:
 
     return speed_limit, distance, source
 
-  def update(self, v_ego: float, sm: messaging.SubMaster) -> None:
+  def update(self, v_ego: float, sm: messaging.SubMaster, current_only: bool = False, hold_lower_limit: bool = False) -> None:
     self.v_ego = v_ego
     self.update_params()
 
-    self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)
+    self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm, current_only)
     self.speed_limit_offset = self._get_speed_limit_offset(unlimited=self.speed_limit_unlimited)
 
-    self.update_speed_limit_states()
+    self.update_speed_limit_states(hold_lower_limit)
 
     self.frame += 1

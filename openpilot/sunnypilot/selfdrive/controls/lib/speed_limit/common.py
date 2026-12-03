@@ -27,3 +27,7 @@ class Mode(IntEnumBase):
   information = 1
   warning = 2
   assist = 3
+  auto = 4
+
+
+MANUAL_CONFIRM_TIMEOUT = 5.0
