@@ -164,7 +164,25 @@ class SoftApTransport:
 
   @staticmethod
   def is_ap_ready(wifi) -> bool:
-    return get_wlan0_ipv4() == SOFTAP_GATEWAY_IP and bool(wifi.tethering_password)
+    return get_wlan0_ipv4() == SOFTAP_GATEWAY_IP
+
+  @staticmethod
+  def _read_creds(wifi) -> tuple[str, str]:
+    ssid = getattr(wifi, "tethering_ssid", "") or ""
+    psk = getattr(wifi, "tethering_password", "") or ""
+    if not ssid:
+      proc = subprocess.run(
+        ["nmcli", "-g", "802-11-wireless.ssid", "con", "show", "Hotspot"],
+        capture_output=True, text=True, timeout=3, check=False,
+      )
+      ssid = proc.stdout.strip()
+    if not psk:
+      proc = subprocess.run(
+        ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", "Hotspot"],
+        capture_output=True, text=True, timeout=3, check=False,
+      )
+      psk = proc.stdout.strip()
+    return ssid, psk
 
   def begin_start(self) -> tuple[object, bool]:
     wifi = self._wifi_factory()
@@ -176,13 +194,14 @@ class SoftApTransport:
     return wifi, False
 
   def finish_start(self, wifi) -> ActiveTransport:
+    ssid, psk = self._read_creds(wifi)
     return ActiveTransport(
       kind="softap",
       bind_host="0.0.0.0",
       bind_interface=None,
       peer_host=SOFTAP_GATEWAY_IP,
-      ssid=wifi.tethering_ssid,
-      passphrase=wifi.tethering_password,
+      ssid=ssid,
+      passphrase=psk,
     )
 
   def start(self, session_id: str) -> ActiveTransport:
