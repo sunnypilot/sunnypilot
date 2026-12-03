@@ -305,10 +305,10 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
 
   def _render_canada(self, rect, val, sub, color, has_limit, alpha=1.0):
     """Canadian (Ontario) regulatory sign: MAXIMUM / number / km/h on a black band"""
-    white = rl.color_alpha(Colors.WHITE, alpha)
-    black = rl.color_alpha(Colors.BLACK, alpha)
-    dark_grey = rl.color_alpha(Colors.DARK_GREY, alpha)
-    text_color = rl.color_alpha(color, alpha)
+    white = rl.fade(Colors.WHITE, alpha)
+    black = rl.fade(Colors.BLACK, alpha)
+    dark_grey = rl.fade(Colors.DARK_GREY, alpha)
+    text_color = rl.fade(color, alpha)
     mid_x = rect.x + rect.width / 2
 
     rl.draw_rectangle_rounded(rect, 0.2, 10, white)
