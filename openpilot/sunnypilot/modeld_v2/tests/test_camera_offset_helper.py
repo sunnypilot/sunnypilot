@@ -27,6 +27,18 @@ class TestCameraOffset(OpenpilotTestCase):
     self.camera_offset = CameraOffsetHelper()
     self.dc = DEVICE_CAMERAS[('mici', 'os04c10')]
 
+  def test_load_offset_resets_out_of_range(self):
+    class Params:
+      def __init__(self, v): self.v = v
+      def get(self, key, return_default=False): return self.v
+      def put(self, key, v): self.v = v
+
+    for stored, used in ((0.2, 0.2), (-0.35, -0.35), (4.0, 0.0), (-35.0, 0.0), (float('nan'), 0.0), (None, 0.0)):
+      params = Params(stored)
+      self.camera_offset.load_offset(params)
+      assert self.camera_offset.camera_offset == used
+      assert params.v == (stored if used == stored else 0.0)
+
   def test_smoothing(self):
     self.camera_offset.set_offset(0.2)
 

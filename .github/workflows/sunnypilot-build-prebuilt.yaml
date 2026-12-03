@@ -194,7 +194,7 @@ jobs:
           find . -name '__pycache__' -type d -exec rm -rf {} +
           find . -name 'SConstruct' -delete
           find . -name 'SConscript' -delete
-          rm -rf .sconsign.dblite Jenkinsfile tools/release/ release/
+          rm -rf .sconsign.dblite tools/release/ release/
           rm -f openpilot/selfdrive/modeld/models/*.onnx*
           rm -f openpilot/sunnypilot/modeld*/models/*.onnx*
           find openpilot/third_party/ -name '*x86*' -exec rm -r {} +
