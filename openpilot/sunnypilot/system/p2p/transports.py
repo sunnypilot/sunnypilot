@@ -165,6 +165,7 @@ class SoftApTransport:
   def __init__(self, wifi_factory):
     self._wifi_factory = wifi_factory
     self._started_by_us = False
+    self._proc: subprocess.Popen | None = None
 
   @staticmethod
   def is_ap_ready(wifi) -> bool:
@@ -172,28 +173,27 @@ class SoftApTransport:
 
   @staticmethod
   def _read_creds(wifi) -> tuple[str, str]:
-    ssid = getattr(wifi, "tethering_ssid", "") or ""
-    psk = getattr(wifi, "tethering_password", "") or ""
-    if not ssid:
-      proc = subprocess.run(
-        ["nmcli", "-g", "802-11-wireless.ssid", "con", "show", "Hotspot"],
-        capture_output=True, text=True, timeout=3, check=False,
-      )
-      ssid = proc.stdout.strip()
-    if not psk:
-      proc = subprocess.run(
-        ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", "Hotspot"],
-        capture_output=True, text=True, timeout=3, check=False,
-      )
-      psk = proc.stdout.strip()
+    proc_ssid = subprocess.run(
+      ["nmcli", "-g", "802-11-wireless.ssid", "con", "show", "Hotspot"],
+      capture_output=True, text=True, timeout=3, check=False,
+    )
+    ssid = proc_ssid.stdout.strip() or getattr(wifi, "tethering_ssid", "") or ""
+    proc_psk = subprocess.run(
+      ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", "Hotspot"],
+      capture_output=True, text=True, timeout=3, check=False,
+    )
+    psk = proc_psk.stdout.strip() or getattr(wifi, "tethering_password", "") or ""
     return ssid, psk
 
   def begin_start(self) -> tuple[object, bool]:
-    wifi = self._wifi_factory()
+    wifi = None
     if self.is_ap_ready(wifi):
       return wifi, True
-    if not wifi.is_tethering_active():
-      wifi.set_tethering_active(True)
+    if self._proc is None or self._proc.poll() is not None:
+      self._proc = subprocess.Popen(
+        ["nmcli", "con", "up", "Hotspot", "ifname", "wlan0"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+      )
       self._started_by_us = True
     return wifi, False
 
@@ -219,9 +219,9 @@ class SoftApTransport:
     return self.finish_start(wifi)
 
   def stop(self) -> None:
+    if self._proc is not None and self._proc.poll() is None:
+      self._proc.terminate()
+    self._proc = None
     if self._started_by_us:
-      try:
-        self._wifi_factory().set_tethering_active(False)
-      except Exception:
-        pass
       self._started_by_us = False
+      subprocess.run(["nmcli", "con", "down", "Hotspot"], capture_output=True, timeout=5, check=False)
