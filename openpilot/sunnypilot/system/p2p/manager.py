@@ -55,7 +55,8 @@ class P2pManager:
       "wlan0_ip": wlan0_ip,
     }
 
-  def start(self, kind: str, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None) -> dict:
+  def start(self, kind: str, ttl_sec: float = DEFAULT_TTL_SEC, now: float | None = None,
+            ssid: str | None = None, passphrase: str | None = None) -> dict:
     now = time.monotonic() if now is None else now
     ttl = max(MIN_TTL_SEC, min(MAX_TTL_SEC, float(ttl_sec)))
     self.stop()
@@ -66,7 +67,10 @@ class P2pManager:
 
     session_id = secrets.token_hex(12)
     auth_token = secrets.token_urlsafe(32)
-    active = backend.start(session_id)
+    if kind == "wifi_direct":
+      active = backend.start(session_id, ssid=ssid, passphrase=passphrase)
+    else:
+      active = backend.start(session_id)
     server = P2pTlsServer(
       bind_host=active.bind_host,
       port=P2P_PORT,

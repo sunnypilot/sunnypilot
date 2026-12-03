@@ -143,9 +143,11 @@ class Rpc:
       if not isinstance(transport, str):
         raise _refused("transport must be a string")
       ttl = args.get("ttl_sec", 90.0)
+      ssid = args.get("ssid") if isinstance(args.get("ssid"), str) else None
+      passphrase = args.get("passphrase") if isinstance(args.get("passphrase"), str) else None
       try:
-        return _envelope(rid, result=self._p2p().start(transport, ttl_sec=ttl, now=now)), None
-      except (ValueError, RuntimeError) as e:
+        return _envelope(rid, result=self._p2p().start(transport, ttl_sec=ttl, now=now, ssid=ssid, passphrase=passphrase)), None
+      except (ValueError, RuntimeError, Exception) as e:
         raise _refused(f"p2p start failed: {e}") from e
     if method == "p2p.keepalive":
       sid = args.get("session_id")

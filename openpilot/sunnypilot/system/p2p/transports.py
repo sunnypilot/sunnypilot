@@ -80,83 +80,66 @@ class LanWifiTransport:
 
 class WifiDirectTransport:
   def __init__(self):
-    self._iface: str | None = None
-    self._dnsmasq: subprocess.Popen | None = None
-
-  def _wpa(self, *args: str) -> str:
-    proc = subprocess.run(["wpa_cli", "-i", "wlan0", *args], capture_output=True, text=True, timeout=5, check=False)
-    return proc.stdout.strip()
+    self._conn_name: str | None = None
 
   def is_ready(self) -> bool:
     try:
-      return "PONG" in self._wpa("PING")
+      proc = subprocess.run(["nmcli", "-t", "-f", "DEVICE", "dev", "status"], capture_output=True, text=True, timeout=3, check=False)
+      return "wlan0" in proc.stdout
     except (OSError, subprocess.SubprocessError):
       return False
 
-  def start(self, session_id: str) -> ActiveTransport:
+  def start(self, session_id: str, ssid: str | None = None, passphrase: str | None = None) -> ActiveTransport:
     self.stop()
-    for stale in _list_p2p_go_interfaces():
-      _cleanup_p2p_interface(stale)
+    if not ssid or not passphrase:
+      raise RuntimeError("Wi-Fi Direct requires phone GO ssid and passphrase")
 
-    self._wpa("p2p_group_add")
-    iface = None
-    for _ in range(25):
-      found = _list_p2p_go_interfaces()
-      if found:
-        iface = found[0]
+    self._conn_name = f"sunnylink-p2p-{session_id[:6]}"
+    subprocess.run(["nmcli", "con", "delete", self._conn_name], capture_output=True, timeout=5, check=False)
+    subprocess.run(["nmcli", "dev", "wifi", "rescan", "ifname", "wlan0"], capture_output=True, timeout=8, check=False)
+
+    last_err = ""
+    for _ in range(3):
+      proc = subprocess.run(
+        [
+          "nmcli", "dev", "wifi", "connect", ssid,
+          "password", passphrase,
+          "ifname", "wlan0",
+          "name", self._conn_name,
+        ],
+        capture_output=True, text=True, timeout=15, check=False,
+      )
+      if proc.returncode == 0:
         break
-      time.sleep(0.15)
-    if not iface:
-      raise RuntimeError("Wi-Fi Direct GO interface did not appear")
+      last_err = (proc.stderr or proc.stdout).strip()
+      time.sleep(0.5)
+    else:
+      self.stop()
+      raise RuntimeError(f"Wi-Fi Direct join failed: {last_err}")
 
-    self._iface = iface
-    status_out = subprocess.run(["wpa_cli", "-i", iface, "STATUS"], capture_output=True, text=True, timeout=5, check=False).stdout
-    kv = dict(line.split("=", 1) for line in status_out.splitlines() if "=" in line)
-    ssid = kv.get("ssid", f"DIRECT-{session_id[:6]}")
-    passphrase = subprocess.run(["wpa_cli", "-i", iface, "p2p_get_passphrase"], capture_output=True, text=True, timeout=5, check=False).stdout.strip()
-    if not passphrase or passphrase == "FAIL":
-      passphrase = secrets.token_urlsafe(12)
-      subprocess.run(["wpa_cli", "-i", iface, "set_network", "0", "psk", f'"{passphrase}"'], capture_output=True, text=True, timeout=5, check=False)
+    ip = None
+    for _ in range(20):
+      ip = get_wlan0_ipv4()
+      if ip and ip.startswith("192.168.49."):
+        break
+      time.sleep(0.25)
+    if not ip:
+      self.stop()
+      raise RuntimeError("Wi-Fi Direct DHCP did not assign an IP")
 
-    subprocess.run(["sudo", "ip", "addr", "replace", f"{P2P_DIRECT_IP}/24", "dev", iface], check=False, timeout=5)
-    subprocess.run(["sudo", "ip", "link", "set", iface, "up"], check=False, timeout=5)
-    self._dnsmasq = subprocess.Popen(
-      [
-        "sudo", "dnsmasq", "--no-daemon", "--bind-interfaces",
-        f"--interface={iface}", "--port=0", "--no-resolv", "--no-hosts",
-        f"--pid-file={DNSMASQ_PID_FILE}",
-        "--dhcp-range=192.168.49.10,192.168.49.50,12h",
-      ],
-      stdout=subprocess.DEVNULL,
-      stderr=subprocess.DEVNULL,
-    )
     return ActiveTransport(
       kind="wifi_direct",
-      bind_host=P2P_DIRECT_IP,
-      bind_interface=iface,
-      peer_host=P2P_DIRECT_IP,
+      bind_host=ip,
+      bind_interface=None,
+      peer_host=ip,
       ssid=ssid,
       passphrase=passphrase,
     )
 
   def stop(self) -> None:
-    if os.path.exists(DNSMASQ_PID_FILE):
-      try:
-        with open(DNSMASQ_PID_FILE) as f:
-          pid = f.read().strip()
-        if pid:
-          subprocess.run(["sudo", "kill", pid], capture_output=True, timeout=3, check=False)
-      except OSError:
-        pass
-    if self._dnsmasq is not None:
-      try:
-        self._dnsmasq.wait(timeout=1)
-      except subprocess.TimeoutExpired:
-        pass
-      self._dnsmasq = None
-    if self._iface:
-      _cleanup_p2p_interface(self._iface)
-      self._iface = None
+    if self._conn_name:
+      subprocess.run(["nmcli", "con", "delete", self._conn_name], capture_output=True, timeout=5, check=False)
+      self._conn_name = None
 
 
 class SoftApTransport:
