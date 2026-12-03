@@ -53,11 +53,12 @@ def _default_wifi():
 
 
 class Rpc:
-  def __init__(self, params, wifi=None, telemetry=None):
+  def __init__(self, params, wifi=None, telemetry=None, p2p=None):
     self._params = params
     self._wifi_factory = wifi or _default_wifi
     self._wifi_obj = None
     self._telemetry = telemetry
+    self._p2p_obj = p2p
     self._pending: list[tuple[str, int, float]] = []  # hotspot.start waiting for the hotspot
 
   def handle(self, token: str, body: bytes, grants: list[dict], this: str | None, now: float) -> tuple[dict | None, str | None]:
@@ -86,6 +87,8 @@ class Rpc:
       else:
         waiting.append((token, rid, deadline))
     self._pending = waiting
+    if self._p2p_obj is not None:
+      self._p2p_obj.poll(now)
     return done
 
   def _dispatch(self, token, rid, method, args, grants, this, now):

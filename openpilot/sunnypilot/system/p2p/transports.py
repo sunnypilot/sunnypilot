@@ -28,20 +28,15 @@ class ActiveTransport:
 
 def get_wlan0_ipv4() -> str | None:
   try:
-    from openpilot.common.hardware.comma.hardware import wpa_supplicant_cmd
-    status = wpa_supplicant_cmd("STATUS")
-    if status.get("wpa_state") != "COMPLETED" or status.get("mode") == "AP":
-      return None
-  except (OSError, ImportError):
-    return None
-
-  try:
     out = subprocess.run(
       ["ip", "-4", "-o", "addr", "show", "dev", "wlan0"],
       capture_output=True, text=True, timeout=3, check=False,
     ).stdout
     m = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/", out)
-    return m.group(1) if m else None
+    ip = m.group(1) if m else None
+    if ip is None or ip == SOFTAP_GATEWAY_IP:
+      return None
+    return ip
   except (OSError, subprocess.SubprocessError):
     return None
 
