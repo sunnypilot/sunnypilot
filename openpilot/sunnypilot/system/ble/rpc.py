@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import base64
 import gzip
 import json
+import time
 
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import ParamKeyType
@@ -132,7 +133,41 @@ class Rpc:
         raise _refused("topics must be a list of names")
       self._telemetry.unsubscribe(token, topics)
       return _envelope(rid, result={"ok": True}), None
+    if method == "p2p.capabilities":
+      return _envelope(rid, result=self._p2p().capabilities()), None
+    if method == "p2p.start":
+      transport = args.get("transport")
+      if not isinstance(transport, str):
+        raise _refused("transport must be a string")
+      ttl = args.get("ttl_sec", 90.0)
+      try:
+        return _envelope(rid, result=self._p2p().start(transport, ttl_sec=ttl, now=now)), None
+      except (ValueError, RuntimeError) as e:
+        raise _refused(f"p2p start failed: {e}") from e
+    if method == "p2p.keepalive":
+      sid = args.get("session_id")
+      if not isinstance(sid, str):
+        raise _refused("session_id required")
+      ttl = args.get("ttl_sec", 90.0)
+      try:
+        return _envelope(rid, result=self._p2p().keepalive(sid, ttl_sec=ttl, now=now)), None
+      except KeyError as e:
+        raise _refused(str(e)) from e
+    if method == "p2p.stop":
+      sid = args.get("session_id")
+      self._p2p().stop(sid if isinstance(sid, str) else None)
+      return _envelope(rid, result={"ok": True}), None
     raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
+
+  def _p2p(self):
+    if self._p2p_obj is None:
+      from openpilot.sunnypilot.system.p2p.manager import P2pManager
+      self._p2p_obj = P2pManager(self._wifi, rpc_handler=self._handle_p2p_rpc, telemetry_hub=self._telemetry)
+    return self._p2p_obj
+
+  def _handle_p2p_rpc(self, body: bytes) -> dict | None:
+    resp, _ = self.handle("lan-wifi", body, [], None, time.monotonic())
+    return resp
 
   def _wifi(self):
     if self._wifi_obj is None:
@@ -146,7 +181,7 @@ class Rpc:
     return {"ssid": wifi.tethering_ssid, "password": wifi.tethering_password}
 
   def _status(self, grants: list[dict]) -> dict:
-    caps = ["ssh"]
+    caps = ["ssh", "p2p"]
     if self._telemetry is not None:
       caps.append("telemetry")
     return {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
