@@ -117,7 +117,7 @@ class ModelState(ModelStateBase):
     jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
 
     metadata = jits['metadata']
-    self.full_frame = bool(metadata.get('model', {}).get('full_frame'))
+    self.full_frame = 'full' in (metadata.get('model', {}).get('view'), metadata.get('metadata', {}).get('view'))
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
     self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
     self.QUEUE_DEV = self.DEV
