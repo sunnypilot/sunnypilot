@@ -17,6 +17,17 @@ sections:
     description: Adds a gentle nudge toward lane center on top of the model's own steering, stronger when lane lines are clear. Yields around obstacles. Not available with the Default model.
     enablement:
       - $ref: '#/macros/custom_model'
+  - key: BlendfulReadout
+    widget: toggle
+    title: Blendful Readout
+    description: Shows Blendful's pull toward lane center, in centimeters, at the top of the driving view. The lane center line stays on either way.
+    visibility:
+    - {type: capability, field: device_type, equals: mici}
+    enablement:
+    - $ref: '#/macros/custom_model'
+    - type: param
+      key: Blendful
+      equals: true
   - key: LaneTurnDesire
     widget: toggle
     title: Use Lane Turn Desires
