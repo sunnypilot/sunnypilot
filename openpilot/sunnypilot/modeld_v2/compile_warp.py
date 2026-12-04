@@ -27,8 +27,8 @@ def main():
   frame = parse_frame(args.frame)
   n = 1 if args.light else 2
   if args.foveated:
-    from openpilot.sunnypilot.modeld_v2.foveation import CAMERAS, make_table_frame_prepare, virtual_grid
-    warps = [make_table_frame_prepare(frame, *parse_size(args.warp_to), virtual_grid(camera)) for camera in CAMERAS[:n]]
+    from openpilot.sunnypilot.modeld_v2.foveation import CAMERAS, HEIGHT, WIDTH, make_table_frame_prepare, virtual_grid
+    warps = [make_table_frame_prepare(frame, WIDTH, HEIGHT, virtual_grid(camera)) for camera in CAMERAS[:n]]
   else:
     warps = [make_frame_prepare(frame, *parse_size(args.warp_to))] * n
   cams = list(range(n))

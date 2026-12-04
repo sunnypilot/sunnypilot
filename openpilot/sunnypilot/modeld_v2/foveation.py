@@ -4,25 +4,49 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import functools
 import math
 
 import numpy as np
 
-WIDTH, HEIGHT = 512, 256
+# taller than the stock 512x256 slot: the comma 4 sensors need the rows; 24.6 ms encoder on the comma 3x bench against 16.1 stock
+WIDTH, HEIGHT = 512, 352
 STOCK = {"road": (910.0, 256.0, 47.6), "wide": (455.0, 256.0, 0.5 * (256 + 47.6))}
-HORIZON_ROW = {"road": 70, "wide": 150}
-# sized to the comma 4 (OS04C10): 60% of its road frame, 85% of its wide; on the comma 3/3X road edges past +-20 deg repeat the edge pixel as the warp clamps
-EDGE_DEGREES = {"road": 24.0, "wide": 54.0}
+# (side, up, down) at the middle of each edge: the comma 4's OS04C10, 93% of its road frame and 85% of its wide sampled, squish under 2.35
+EDGE_DEGREES = {"road": (29.0, 16.0, 16.0), "wide": (54.0, 36.0, 34.0)}
+# how much each axis grows with the other's offset: 1 radial (shapes kept), 0 separable (edges filled, side objects squished)
+COUPLING = {"road": 0.75, "wide": 0.75}
 CAMERAS = ("road", "wide")
 
 
+def _growth(edge_degrees: float, focal: float, offset: float) -> float:
+  return (math.tan(math.radians(edge_degrees)) * focal / offset - 1.0) * (WIDTH / 2 / offset) ** 2
+
+
+@functools.cache
+def layout(camera: str) -> tuple[float, float, float]:
+  focal = STOCK[camera][0]
+  side, up, down = EDGE_DEGREES[camera]
+  low, high = 1.0, HEIGHT - 2.0
+  for _ in range(60):
+    horizon_row = (low + high) / 2
+    if _growth(up, focal, horizon_row) > _growth(down, focal, HEIGHT - 1 - horizon_row):
+      low = horizon_row
+    else:
+      high = horizon_row
+  horizontal_growth, vertical_growth = _growth(side, focal, WIDTH / 2), _growth(up, focal, horizon_row)
+  assert min(horizontal_growth, vertical_growth) >= 0.0, "every edge must reach at least the stock crop's angle"
+  return horizon_row, horizontal_growth, vertical_growth
+
+
 def virtual_grid(camera: str) -> np.ndarray:
-  focal, center_x, center_y = STOCK[camera]
-  growth = math.tan(math.radians(EDGE_DEGREES[camera])) * focal / (WIDTH / 2) - 1.0
-  assert growth >= 0.0, "the edge angle must reach at least the stock crop's"
-  rows, columns = np.meshgrid(np.arange(HEIGHT, dtype=np.float64) - HORIZON_ROW[camera], np.arange(WIDTH, dtype=np.float64) - WIDTH / 2, indexing="ij")
-  scale = 1.0 + growth * ((columns / (WIDTH / 2)) ** 2 + (rows / (WIDTH / 2)) ** 2)
-  return np.stack((center_x + columns * scale, center_y + rows * scale, np.ones_like(columns)), -1).reshape(-1, 3)
+  _, center_x, center_y = STOCK[camera]
+  horizon_row, horizontal_growth, vertical_growth = layout(camera)
+  rows, columns = np.meshgrid(np.arange(HEIGHT, dtype=np.float64) - horizon_row, np.arange(WIDTH, dtype=np.float64) - WIDTH / 2, indexing="ij")
+  column_share, row_share, coupling = (columns / (WIDTH / 2)) ** 2, (rows / (WIDTH / 2)) ** 2, COUPLING[camera]
+  virtual_x = center_x + columns * (1.0 + horizontal_growth * (column_share + coupling * row_share))
+  virtual_y = center_y + rows * (1.0 + vertical_growth * (row_share + coupling * column_share))
+  return np.stack((virtual_x, virtual_y, np.ones_like(columns)), -1).reshape(-1, 3)
 
 
 def make_table_frame_prepare(nv12, model_w: int, model_h: int, grid: np.ndarray):
