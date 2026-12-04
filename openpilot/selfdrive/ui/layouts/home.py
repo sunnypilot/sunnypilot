@@ -3,8 +3,6 @@ import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
-from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
-from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, trn
@@ -15,7 +13,6 @@ HEADER_HEIGHT = 80
 HEAD_BUTTON_FONT_SIZE = 40
 CONTENT_MARGIN = 40
 SPACING = 25
-RIGHT_COLUMN_WIDTH = 750
 REFRESH_INTERVAL = 10.0
 
 
@@ -43,18 +40,12 @@ class HomeLayout(Widget):
     self._version_text = ""
     self._prev_update_available = False
     self._prev_alerts_present = False
-    self._notification_image: str | None = None
 
     self.header_rect = rl.Rectangle(0, 0, 0, 0)
     self.content_rect = rl.Rectangle(0, 0, 0, 0)
-    self.left_column_rect = rl.Rectangle(0, 0, 0, 0)
-    self.right_column_rect = rl.Rectangle(0, 0, 0, 0)
 
     self.update_notif_rect = rl.Rectangle(0, 0, 200, HEADER_HEIGHT - 10)
     self.alert_notif_rect = rl.Rectangle(0, 0, 220, HEADER_HEIGHT - 10)
-
-    self._prime_widget = PrimeWidget()
-    self._setup_widget = SetupWidget()
 
     self._setup_callbacks()
 
@@ -103,14 +94,6 @@ class HomeLayout(Widget):
 
     self.content_rect = rl.Rectangle(
       self._rect.x + CONTENT_MARGIN, content_y, self._rect.width - 2 * CONTENT_MARGIN, content_height
-    )
-
-    left_width = self.content_rect.width - RIGHT_COLUMN_WIDTH - SPACING
-
-    self.left_column_rect = rl.Rectangle(self.content_rect.x, self.content_rect.y, left_width, self.content_rect.height)
-
-    self.right_column_rect = rl.Rectangle(
-      self.content_rect.x + left_width + SPACING, self.content_rect.y, RIGHT_COLUMN_WIDTH, self.content_rect.height
     )
 
     self.update_notif_rect.x = self.header_rect.x
@@ -170,23 +153,18 @@ class HomeLayout(Widget):
     gui_label(version_rect, self._version_text, 48, rl.WHITE, alignment=TextAlignment.RIGHT)
 
   def _render_home_content(self):
-    self._render_left_column()
-    self._render_right_column()
+    brand = "sunnypilot"
+    font = gui_app.font(FontWeight.AUDIOWIDE)
+    text_size = measure_text_cached(font, brand, 96)
+    brand_rect = rl.Rectangle(self.content_rect.x, self.content_rect.y + (self.content_rect.height - text_size.y) / 2,
+                              self.content_rect.width, text_size.y)
+    gui_label(brand_rect, brand, 96, rl.WHITE, font_weight=FontWeight.AUDIOWIDE, alignment=TextAlignment.CENTER)
 
   def _render_update_view(self):
     self.update_alert.render(self.content_rect)
 
   def _render_alerts_view(self):
     self.offroad_alert.render(self.content_rect)
-
-  def _render_left_column(self):
-    if self._notification_image is not None:
-      rl.draw_texture_ex(gui_app.texture(self._notification_image), rl.Vector2(self.left_column_rect.x, self.left_column_rect.y), 0.0, 1.0, rl.WHITE)
-    else:
-      self._prime_widget.render(self.left_column_rect)
-
-  def _render_right_column(self):
-    self._setup_widget.render(self.right_column_rect)
 
   def _refresh(self):
     self._version_text = self._get_version_text()
@@ -206,9 +184,6 @@ class HomeLayout(Widget):
     self.alert_count = alert_count
     self._prev_update_available = update_available
     self._prev_alerts_present = alerts_present
-
-    notifications = self.params.get("Notifications")
-    self._notification_image = notifications[0]["image"] if notifications else None
 
   def _get_version_text(self) -> str:
     brand = "sunnypilot"
