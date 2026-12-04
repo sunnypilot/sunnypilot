@@ -16,6 +16,11 @@ jobs:
             prefix: driving_warp
             flags: DEV=MOCK+QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1
             args: --split-frames
+          - target: qcom
+            runs-on: ubuntu-24.04-arm
+            prefix: driving_foveatedwarp
+            flags: DEV=MOCK+QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1
+            args: --split-frames --foveated
           - target: chestnut
             runs-on: ubuntu-24.04
             prefix: big_driving_warp
@@ -69,7 +74,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: warps-${{ matrix.target }}
+          name: warps-${{ matrix.prefix }}
           path: ${{ env.WARP_DIR }}/${{ matrix.prefix }}_*_tinygrad.pkl
           if-no-files-found: error
 

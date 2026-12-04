@@ -33,7 +33,7 @@ from openpilot.common.hardware.usb import cable_connected
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
-from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE, get_warp_matrix
+from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
@@ -45,7 +45,6 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
-from openpilot.sunnypilot.modeld_v2.full_frame import get_full_frame_warp_matrix
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
@@ -117,7 +116,6 @@ class ModelState(ModelStateBase):
     jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
 
     metadata = jits['metadata']
-    self.full_frame = 'full' in (metadata.get('model', {}).get('view'), metadata.get('metadata', {}).get('view'))
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
     self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
     self.QUEUE_DEV = self.DEV
@@ -359,8 +357,6 @@ def main(demo=False):
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
   model_transform_light = np.zeros((3, 3), dtype=np.float32)
-  full_frame_transform_main = np.zeros((3, 3), dtype=np.float32)
-  full_frame_transform_extra = np.zeros((3, 3), dtype=np.float32)
   live_calib_seen = False
   buf_main, buf_extra = None, None
   meta_main = FrameMeta()
@@ -438,10 +434,6 @@ def main(demo=False):
       model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
       model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.wide_road.intrinsics, True).astype(np.float32)
       model_transform_main, model_transform_extra = camera_offset_helper.update(model_transform_main, model_transform_extra, sm, main_wide_camera)
-      full_frame_transform_main = get_full_frame_warp_matrix(device_from_calib_euler, main_intrinsics, main_wide_camera, MEDMODEL_INPUT_SIZE)
-      full_frame_transform_extra = get_full_frame_warp_matrix(device_from_calib_euler, dc.wide_road.intrinsics, True, MEDMODEL_INPUT_SIZE)
-      full_frame_transform_main, full_frame_transform_extra = camera_offset_helper.apply_camera_offsets(full_frame_transform_main, full_frame_transform_extra,
-                                                                                                        sm, main_wide_camera)
       model_transform_light = get_light_warp_matrix(device_from_calib_euler, main_intrinsics)
       live_calib_seen = True
 
@@ -463,9 +455,7 @@ def main(demo=False):
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
-    main_transform = full_frame_transform_main if model.full_frame else model_transform_main
-    extra_transform = full_frame_transform_extra if model.full_frame else model_transform_extra
-    transforms = {name: extra_transform if 'big' in name else main_transform for name in model.vision_input_names}
+    transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
     transforms['light'] = model_transform_light
 
     frame_delay = DT_MDL # compensate for time passed since the frame was captured: current_time - timestamp_eof is 50ms on average

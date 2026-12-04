@@ -77,7 +77,6 @@ def make_metadata_dict(model_path):
 
     meta_dict = {
       'model_checkpoint': get_metadata_value_by_name(model, 'model_checkpoint'),
-      'view': get_metadata_value_by_name(model, 'view'),
       'output_slices': output_slices,
       'input_shapes': dict(get_name_and_shape(x) for x in model["graph"]["input"]),
       'output_shapes': dict(get_name_and_shape(x) for x in model["graph"]["output"]),
