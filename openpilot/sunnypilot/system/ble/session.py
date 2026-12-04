@@ -297,7 +297,10 @@ class Engine:
       lk.grant, lk.phase, lk.last = g["spki"], "session", now
       self._touch(g["spki"])
       return self._drop_grant(lk.grant, keep=lk) + self._plain(lk, RESUME_2, reply)
-    return self._error(lk, ERR_UNKNOWN_PHONE)
+    # BlueZ disconnects seconds after the request, by which time the phone may have resumed on this link with another key
+    acts = self._plain(lk, ERROR, bytes([ERR_UNKNOWN_PHONE]))
+    self._links[lk.device] = _Link(lk.device, connected=lk.connected, last=now, mtu=lk.mtu, link_id=lk.link_id)
+    return acts
 
   def _touch(self, spki: str):
     saved = grants.load(self._params)

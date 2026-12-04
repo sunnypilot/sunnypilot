@@ -494,8 +494,21 @@ class TestReconnect(OpenpilotTestCase):
     again = h.new_phone(lid=0x4321, device="/again")
     again.static = phone.static
     again.resume_start(self.comma_static(h), 10.0)
-    assert again.pop_error() == s.ERR_UNKNOWN_PHONE and not again.connected
+    assert again.pop_error() == s.ERR_UNKNOWN_PHONE and again.connected
     assert h.grant_list() == []
+    h.tick(10.0 + s.IDLE_SECONDS)
+    assert again.pop_error() == s.ERR_TIMEOUT and not again.connected
+
+  def test_unknown_key_then_known_key_on_one_link(self, mocker):
+    h, phone = self.granted(mocker)
+    again = h.new_phone(lid=0x4321, device="/again")
+    again.static = X25519PrivateKey.generate()
+    again.resume_start(self.comma_static(h), 10.0)
+    assert again.pop_error() == s.ERR_UNKNOWN_PHONE and again.connected
+    again.static = phone.static
+    again.resume_start(self.comma_static(h), 11.0)
+    assert again.connected and h.engine.connected() == 1
+    assert len(again.rpc("phones.list", 11.0)["result"]) == 1
 
   def test_remove_drops_a_live_link_at_once(self, mocker):
     h, phone = self.granted(mocker)

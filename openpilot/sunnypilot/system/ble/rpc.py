@@ -12,6 +12,9 @@ from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import ParamKeyType
 from openpilot.common.version import get_version
 from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS, is_local_param
+from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
+from openpilot.sunnypilot.sunnylink.capabilities import CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS, generate_capabilities
+from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 from openpilot.sunnypilot.system.ble.telemetry import AVAILABLE_TOPICS
 
 # what sunnylink's getParams reports for a key that was never set and has no default
@@ -194,14 +197,6 @@ class Rpc:
     return {"ok": list(values)}
 
   def _params_metadata(self) -> dict:
-    from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
-    from openpilot.sunnypilot.sunnylink.capabilities import (
-      CAPABILITY_LABELS,
-      CAR_CAPABILITY_FIELDS,
-      generate_capabilities,
-    )
-    from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
-
     try:
       schema = generate_schema()
       schema["capabilities"] = generate_capabilities(self._params)
