@@ -9,33 +9,19 @@ import math
 import numpy as np
 
 WIDTH, HEIGHT = 512, 256
-HORIZON_ROW = {"road": 90, "wide": 150}
 STOCK = {"road": (910.0, 256.0, 47.6), "wide": (455.0, 256.0, 0.5 * (256 + 47.6))}
-EDGE_DEGREES = {"road": (18.0, 11.0, 12.8), "wide": (50.0, 39.0, 13.0)}
+HORIZON_ROW = {"road": 70, "wide": 150}
+EDGE_DEGREES = {"road": 18.0, "wide": 46.0}  # road: the AR0231/OX03C10 sensor less 2 deg; wide: corners kept inside the fisheye's image circle
 CAMERAS = ("road", "wide")
 
 
-def _stretch(offsets: np.ndarray, focal: float, edge_offset: float, edge_degrees: float) -> np.ndarray:
-  growth = math.tan(math.radians(edge_degrees)) * focal / edge_offset - 1.0
-  assert growth >= 0.0, "the edge angle must reach at least the stock crop's"
-  return offsets * (1.0 + growth * (offsets / edge_offset) ** 2)
-
-
-def virtual_axes(camera: str) -> tuple[np.ndarray, np.ndarray]:
-  focal, center_x, center_y = STOCK[camera]
-  horizontal, up, down = EDGE_DEGREES[camera]
-  column = np.arange(WIDTH, dtype=np.float64) - WIDTH / 2
-  horizon_row = HORIZON_ROW[camera]
-  row = np.arange(HEIGHT, dtype=np.float64) - horizon_row
-  virtual_x = center_x + _stretch(column, focal, WIDTH / 2, horizontal)
-  virtual_y = center_y + np.where(row < 0, _stretch(row, focal, horizon_row, up), _stretch(row, focal, HEIGHT - 1 - horizon_row, down))
-  return virtual_x, virtual_y
-
-
 def virtual_grid(camera: str) -> np.ndarray:
-  virtual_x, virtual_y = virtual_axes(camera)
-  xs, ys = np.meshgrid(virtual_x, virtual_y)
-  return np.stack((xs, ys, np.ones_like(xs)), -1).reshape(-1, 3)
+  focal, center_x, center_y = STOCK[camera]
+  growth = math.tan(math.radians(EDGE_DEGREES[camera])) * focal / (WIDTH / 2) - 1.0
+  assert growth >= 0.0, "the edge angle must reach at least the stock crop's"
+  rows, columns = np.meshgrid(np.arange(HEIGHT, dtype=np.float64) - HORIZON_ROW[camera], np.arange(WIDTH, dtype=np.float64) - WIDTH / 2, indexing="ij")
+  scale = 1.0 + growth * ((columns / (WIDTH / 2)) ** 2 + (rows / (WIDTH / 2)) ** 2)
+  return np.stack((center_x + columns * scale, center_y + rows * scale, np.ones_like(columns)), -1).reshape(-1, 3)
 
 
 def make_table_frame_prepare(nv12, model_w: int, model_h: int, grid: np.ndarray):
