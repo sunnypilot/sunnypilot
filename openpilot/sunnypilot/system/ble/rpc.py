@@ -58,6 +58,7 @@ class Rpc:
     self._params = params
     self._wifi_factory = wifi or _default_wifi
     self._wifi_obj = None
+    self._sm = None
     self._pending: list[tuple[str, int, float]] = []  # hotspot.start waiting for the hotspot
 
   def handle(self, token: str, body: bytes, grants: list[dict], this: str | None, now: float) -> tuple[dict | None, str | None]:
@@ -130,10 +131,27 @@ class Rpc:
   def _credentials(self, wifi) -> dict:
     return {"ssid": wifi.tethering_ssid, "password": wifi.tethering_password}
 
+  def _battery_voltage(self) -> float | None:
+    try:
+      if self._sm is None:
+        from cereal import messaging
+        self._sm = messaging.SubMaster(["peripheralState"])
+      self._sm.update(0)
+      if not self._sm.seen["peripheralState"]:
+        return None
+      voltage = self._sm["peripheralState"].voltage / 1000.0  # mV on the wire
+      return voltage if voltage > 0 else None
+    except Exception:
+      return None
+
   def _status(self, grants: list[dict]) -> dict:
-    return {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
-            "onroad": not self._params.get_bool("IsOffroad"), "engaged": self._params.get_bool("IsEngaged"),
-            "network": _wifi_status(), "phones": len(grants), "capabilities": ["ssh"]}
+    status = {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
+              "onroad": not self._params.get_bool("IsOffroad"), "engaged": self._params.get_bool("IsEngaged"),
+              "network": _wifi_status(), "phones": len(grants), "capabilities": ["ssh"]}
+    battery_voltage = self._battery_voltage()
+    if battery_voltage is not None:
+      status["battery_voltage"] = battery_voltage
+    return status
 
   def _known(self) -> set[str]:
     return {key.decode() for key in self._params.all_keys()}
