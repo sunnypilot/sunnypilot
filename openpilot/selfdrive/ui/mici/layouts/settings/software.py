@@ -50,7 +50,7 @@ class SoftwareInfoLayoutMici(InfoLayoutMici):
 
 
 class CheckUpdateButton(BigButton):
-  UPDATER_PROC = "openpilot.sunnypilot.system.updated.updated"
+  UPDATER_PROC = "openpilot.system.updated.updated"
   CHECK_FOR_UPDATE = "SIGUSR1"
   DOWNLOAD_UPDATE = "SIGHUP"
 

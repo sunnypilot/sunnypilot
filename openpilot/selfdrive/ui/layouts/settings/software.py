@@ -160,12 +160,12 @@ class SoftwareLayout(Widget):
       # Start checking for updates
       self._waiting_for_updater = True
       self._waiting_start_ts = time.monotonic()
-      subprocess.run("pkill -SIGUSR1 -f openpilot.sunnypilot.system.updated.updated", shell=True)
+      subprocess.run("pkill -SIGUSR1 -f openpilot.system.updated.updated", shell=True)
     else:
       # Start downloading
       self._waiting_for_updater = True
       self._waiting_start_ts = time.monotonic()
-      subprocess.run("pkill -SIGHUP -f openpilot.sunnypilot.system.updated.updated", shell=True)
+      subprocess.run("pkill -SIGHUP -f openpilot.system.updated.updated", shell=True)
 
   def _on_uninstall(self):
     def handle_uninstall_confirmation(result: DialogResult):
@@ -202,7 +202,7 @@ class SoftwareLayout(Widget):
         self._download_btn.action_item.set_enabled(False)
         self._waiting_for_updater = True
         self._waiting_start_ts = time.monotonic()
-        subprocess.run("pkill -SIGUSR1 -f openpilot.sunnypilot.system.updated.updated", shell=True)
+        subprocess.run("pkill -SIGUSR1 -f openpilot.system.updated.updated", shell=True)
       self._branch_dialog = None
 
     self._branch_dialog = MultiOptionDialog(tr("Select a branch"), branches, current_target, callback=handle_selection)

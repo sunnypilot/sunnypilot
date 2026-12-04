@@ -51,9 +51,6 @@ class SoftwareLayoutSP(SoftwareLayout):
     gui_app.push_widget(dialog)
 
   def _on_select_branch(self):
-    if ui_state.is_onroad():
-      return
-
     current_git_branch = ui_state.params.get("GitBranch") or ""
     branches_str = ui_state.params.get("UpdaterAvailableBranches") or ""
     branches = [b for b in branches_str.split(",") if b]
@@ -81,7 +78,7 @@ class SoftwareLayoutSP(SoftwareLayout):
         if selection:
           ui_state.params.put("UpdaterTargetBranch", selection)
           self._branch_btn.action_item.set_value(selection)
-          subprocess.run(["pkill", "-SIGUSR1", "-f", "openpilot.sunnypilot.system.updated.updated"], check=False)
+          subprocess.run(["pkill", "-SIGUSR1", "-f", "openpilot.system.updated.updated"], check=False)
       self._branch_dialog = None
 
     self._branch_dialog = TreeOptionDialog(tr("Select a branch"), folders, current_target, "",
@@ -94,7 +91,6 @@ class SoftwareLayoutSP(SoftwareLayout):
     show_advanced = ui_state.params.get_bool("ShowAdvancedControls")
     self.disable_updates_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.disable_updates_toggle.set_visible(show_advanced)
-    self._branch_btn.action_item.set_enabled(ui_state.is_offroad())
 
     disable_updates_desc = tr(DESCRIPTIONS["disable_updates_offroad"] if ui_state.is_offroad() else DESCRIPTIONS["disable_updates_onroad"])
     self.disable_updates_toggle.set_description(disable_updates_desc)
