@@ -11,7 +11,8 @@ import numpy as np
 WIDTH, HEIGHT = 512, 256
 STOCK = {"road": (910.0, 256.0, 47.6), "wide": (455.0, 256.0, 0.5 * (256 + 47.6))}
 HORIZON_ROW = {"road": 70, "wide": 150}
-EDGE_DEGREES = {"road": 18.0, "wide": 46.0}  # road: the AR0231/OX03C10 sensor less 2 deg; wide: corners kept inside the fisheye's image circle
+# sized to the comma 4 (OS04C10): 60% of its road frame, 85% of its wide; on the comma 3/3X road edges past +-20 deg repeat the edge pixel as the warp clamps
+EDGE_DEGREES = {"road": 24.0, "wide": 54.0}
 CAMERAS = ("road", "wide")
 
 
