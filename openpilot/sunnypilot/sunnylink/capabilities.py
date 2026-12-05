@@ -13,7 +13,6 @@ from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
-from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
@@ -108,7 +107,7 @@ def _bundle_field(bundle: dict | None, key: str) -> str:
   return bundle.get(key, "") if isinstance(bundle, dict) else ""
 
 
-def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP, CP_SP=None) -> None:
+def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
   """Set brand-specific capabilities from bundle platform or CarParams fallback.
 
   Bundle (manual car selection) is a pre-fingerprint approximation.
@@ -144,17 +143,12 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP, CP_SP=None
       try:
         flags = TOYOTA_CAR[bundle_platform].config.flags
         caps["toyota_tss2"] = bool(flags & ToyotaFlags.TSS2)
-        caps["toyota_enhanced_bsm_available"] = bool(flags & ToyotaFlags.TSS2) and not bool(flags & ToyotaFlags.SECOC)
+        caps["toyota_enhanced_bsm_available"] = not bool(flags & ToyotaFlags.SECOC)
       except KeyError:
         cloudlog.exception(f"capabilities: unknown toyota platform {bundle_platform!r}")
     elif CP is not None:
       caps["toyota_tss2"] = bool(CP.flags & ToyotaFlags.TSS2)
-      # same gate as _initialize_toyota: openpilot longitudinal, not SecOC, and either TSS2 or a
-      # smartDSU. The bundle path can't see 0x2FF or longitudinal, so it stays TSS2-only.
-      sdsu_bsm = CP_SP is not None and bool(CP_SP.flags & ToyotaFlagsSP.SMART_DSU)
-      caps["toyota_enhanced_bsm_available"] = (bool(CP.openpilotLongitudinalControl) and
-                                               not bool(CP.flags & ToyotaFlags.SECOC) and
-                                               (bool(CP.flags & ToyotaFlags.TSS2) or sdsu_bsm))
+      caps["toyota_enhanced_bsm_available"] = not bool(CP.flags & ToyotaFlags.SECOC)
 
 
 def generate_capabilities(params: Params | None = None) -> dict:
@@ -229,7 +223,7 @@ def generate_capabilities(params: Params | None = None) -> dict:
   if CP is not None:
     caps["has_bsm"] = has_bsm(CP, CP_SP)
 
-  _resolve_brand_capabilities(caps, bundle_platform, CP, CP_SP)
+  _resolve_brand_capabilities(caps, bundle_platform, CP)
 
   return caps
 

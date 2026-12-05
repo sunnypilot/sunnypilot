@@ -113,9 +113,6 @@ sections:
     - type: capability
       field: toyota_enhanced_bsm_available
       equals: true
-    - type: capability
-      field: stock_longitudinal
-      equals: false
   - key: ToyotaTSS2Smooth
     widget: toggle
     needs_onroad_cycle: true

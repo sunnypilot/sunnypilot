@@ -12,14 +12,11 @@ from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 from opendbc.car.toyota.values import CAR, ToyotaFlags
-from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
 
 
 ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibility.")
 SNG_HACK_UNAVAILABLE = tr_noop("sunnypilot Longitudinal Control must be available and enabled for your vehicle to use this feature.")
-BSM_UNAVAILABLE = tr_noop("Enhanced Blind Spot Monitoring requires a TSS2 Toyota/Lexus without SecOC, " +
-                           "or a smartDSU with sunnypilot longitudinal control.")
-BSM_STOCK_LONG_UNAVAILABLE = tr_noop("Enhanced Blind Spot Monitoring is not available while Enforce Factory Longitudinal Control is enabled.")
+BSM_UNAVAILABLE = tr_noop("Enhanced Blind Spot Monitoring is not available on Toyota/Lexus vehicles with SecOC.")
 BSM_REQUIRED = tr_noop("This vehicle does not report blind spot status over the standard CAN signals. " +
                         "Enhanced Blind Spot Monitoring is required for blind spot detection.")
 PLATFORM_UNAVAILABLE = tr_noop("This feature is currently not available on this platform.")
@@ -78,6 +75,8 @@ class ToyotaSettings(BrandSettings):
       callback=self._on_enable_tss2_smooth,
       enabled=lambda: not ui_state.engaged,
     )
+
+    self._available: dict[str, bool] = {}
 
     self.items = [
       self.enforce_stock_longitudinal,
@@ -168,10 +167,19 @@ class ToyotaSettings(BrandSettings):
       ui_state.params.put_bool("ToyotaEnhancedBsm", False)
       ui_state.params.put_bool("OnroadCycleRequested", True)
 
+  def _sync_state(self, item, key: str, available: bool) -> None:
+    if not available:
+      item.action_item.set_state(False)
+    elif not self._available.get(key, True):
+      item.action_item.set_state(ui_state.params.get_bool(key))
+    self._available[key] = available
+
   def update_settings(self):
     if ui_state.CP is not None:
       longitudinal = ui_state.CP.openpilotLongitudinalControl
       enforce_stock = self.enforce_stock_longitudinal.action_item.get_state()
+
+      self._sync_state(self.stop_and_go_hack, "ToyotaStopAndGoHack", longitudinal and not enforce_stock)
 
       if longitudinal and not enforce_stock:
         self.stop_and_go_hack.action_item.set_enabled(not ui_state.engaged)
@@ -179,7 +187,6 @@ class ToyotaSettings(BrandSettings):
         show_desc = False
       else:
         self.stop_and_go_hack.action_item.set_enabled(False)
-        self.stop_and_go_hack.action_item.set_state(False)
         new_desc = "<b>" + tr(SNG_HACK_UNAVAILABLE) + "</b>\n\n" + tr(DESCRIPTIONS["stop_and_go_hack"])
         show_desc = True
 
@@ -188,25 +195,13 @@ class ToyotaSettings(BrandSettings):
         if show_desc:
           self.stop_and_go_hack.show_description(True)
 
-      # Enhanced BSM needs the radar diagnostic address, which is only in the TX allowlist for
-      # TSS2 cars without SecOC, or for TSS-P cars with a smartDSU. Both need openpilot long.
-      sdsu_bsm_supported = (ui_state.CP_SP is not None and
-                            bool(ui_state.CP_SP.flags & ToyotaFlagsSP.SMART_DSU))
-      bsm_supported = (not bool(ui_state.CP.flags & ToyotaFlags.SECOC) and
-                       (bool(ui_state.CP.flags & ToyotaFlags.TSS2) or sdsu_bsm_supported))
-      bsm_available = bsm_supported and longitudinal and not enforce_stock
+      bsm_available = not ui_state.CP.flags & ToyotaFlags.SECOC
       self.enhanced_bsm.action_item.set_enabled(bsm_available and not ui_state.engaged)
+      self._sync_state(self.enhanced_bsm, "ToyotaEnhancedBsm", bsm_available)
 
       bsm_desc = tr(DESCRIPTIONS["enhanced_bsm"])
-      if not bsm_supported:
-        self.enhanced_bsm.action_item.set_state(False)
+      if not bsm_available:
         bsm_desc = "<b>" + tr(BSM_UNAVAILABLE) + "</b>\n\n" + bsm_desc
-      elif enforce_stock:
-        self.enhanced_bsm.action_item.set_state(False)
-        bsm_desc = "<b>" + tr(BSM_STOCK_LONG_UNAVAILABLE) + "</b>\n\n" + bsm_desc
-      elif not longitudinal:
-        self.enhanced_bsm.action_item.set_state(False)
-        bsm_desc = "<b>" + tr(SNG_HACK_UNAVAILABLE) + "</b>\n\n" + bsm_desc
       elif ui_state.CP.carFingerprint == CAR.TOYOTA_PRIUS_TSS2:
         bsm_desc = "<b>" + tr(BSM_REQUIRED) + "</b>\n\n" + bsm_desc
 

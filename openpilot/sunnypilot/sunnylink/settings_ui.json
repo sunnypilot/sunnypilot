@@ -2362,11 +2362,6 @@
               "type": "capability",
               "field": "toyota_enhanced_bsm_available",
               "equals": true
-            },
-            {
-              "type": "capability",
-              "field": "stock_longitudinal",
-              "equals": false
             }
           ]
         },
