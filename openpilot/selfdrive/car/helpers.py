@@ -1,4 +1,5 @@
 import capnp
+import functools
 from typing import Any
 
 from openpilot.cereal import custom
@@ -48,20 +49,36 @@ def convert_to_capnp(struct: structs.CarParamsSP | structs.CarStateSP) -> capnp.
   return struct_capnp
 
 
+def _live_fields(cls) -> tuple[str, ...]:
+  return tuple(f for f in getattr(cls, _FIELDS) if not f.endswith('DEPRECATED'))
+
+
+_MADS_FIELDS = _live_fields(structs.ModularAssistiveDrivingSystem)
+_LEAD_FIELDS = _live_fields(structs.LeadData)
+_ICBM_FIELDS = _live_fields(structs.IntelligentCruiseButtonManagement)
+
+
+def _from_reader(cls, fields: tuple[str, ...], reader, enum_fields: tuple[str, ...] = ()):
+  values = {f: getattr(reader, f) for f in fields}
+  for f in enum_fields:
+    values[f] = str(values[f])
+  return cls(**values)
+
+
+# leads change at radarState rate (20 Hz) but card converts at 100 Hz; cached objects are shared, never mutate them
+@functools.lru_cache(maxsize=4)
+def _lead_from_bytes(data: bytes) -> structs.LeadData:
+  with custom.LeadData.from_bytes(data) as lead:
+    return _from_reader(structs.LeadData, _LEAD_FIELDS, lead)
+
+
 def convert_carControlSP(struct: capnp.lib.capnp._DynamicStructReader) -> structs.CarControlSP:
-  # TODO: recursively handle any car struct as needed
-  def remove_deprecated(s: dict) -> dict:
-    return {k: v for k, v in s.items() if not k.endswith('DEPRECATED')}
-
-  struct_dict = struct.to_dict()
-  struct_dataclass = structs.CarControlSP(**remove_deprecated({k: v for k, v in struct_dict.items() if not isinstance(k, dict)}))
-
-  struct_dataclass.mads = structs.ModularAssistiveDrivingSystem(**remove_deprecated(struct_dict.get('mads', {})))
-  # struct_dataclass.params = [structs.CarControlSP.Param(**remove_deprecated(p)) for p in struct_dict.get('params', [])]
-  struct_dataclass.leadOne = structs.LeadData(**remove_deprecated(struct_dict.get('leadOne', {})))
-  struct_dataclass.leadTwo = structs.LeadData(**remove_deprecated(struct_dict.get('leadTwo', {})))
-  struct_dataclass.intelligentCruiseButtonManagement = structs.IntelligentCruiseButtonManagement(
-    **remove_deprecated(struct_dict.get('intelligentCruiseButtonManagement', {}))
+  # 100 Hz in card: read fields directly, to_dict() alone costs more than the whole conversion
+  return structs.CarControlSP(
+    mads=_from_reader(structs.ModularAssistiveDrivingSystem, _MADS_FIELDS, struct.mads, ('state',)),
+    params=[p.to_dict() for p in struct.params],
+    leadOne=_lead_from_bytes(struct.leadOne.as_builder().to_bytes()),
+    leadTwo=_lead_from_bytes(struct.leadTwo.as_builder().to_bytes()),
+    intelligentCruiseButtonManagement=_from_reader(structs.IntelligentCruiseButtonManagement, _ICBM_FIELDS,
+                                                   struct.intelligentCruiseButtonManagement, ('state', 'sendButton')),
   )
-
-  return struct_dataclass
