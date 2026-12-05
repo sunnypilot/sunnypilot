@@ -115,7 +115,6 @@ class EventsBase:
     bisect.insort(self.events, event_name)
 
   def clear(self) -> None:
-    # only touch non-zero counters, a full rebuild walks every event at 100 Hz
     counters = self.event_counters
     active = {e for e in self.events if e in counters}
     for k in self._counting - active:

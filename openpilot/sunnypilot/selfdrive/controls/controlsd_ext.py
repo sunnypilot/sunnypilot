@@ -85,7 +85,6 @@ class ControlsExt(ModelStateBase):
     }
 
   def state_control_ext(self, sm: messaging.SubMaster) -> custom.CarControlSP:
-    # radarState is 20 Hz, this runs at 100 Hz
     if sm.recv_frame['radarState'] != self._lead_frame:
       self._lead_frame = sm.recv_frame['radarState']
       rs = sm['radarState']

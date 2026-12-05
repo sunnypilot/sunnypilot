@@ -65,7 +65,7 @@ def _from_reader(cls, fields: tuple[str, ...], reader, enum_fields: tuple[str, .
   return cls(**values)
 
 
-# leads change at radarState rate (20 Hz) but card converts at 100 Hz; cached objects are shared, never mutate them
+# cached objects are shared between calls, never mutate them
 @functools.lru_cache(maxsize=4)
 def _lead_from_bytes(data: bytes) -> structs.LeadData:
   with custom.LeadData.from_bytes(data) as lead:
@@ -73,7 +73,6 @@ def _lead_from_bytes(data: bytes) -> structs.LeadData:
 
 
 def convert_carControlSP(struct: capnp.lib.capnp._DynamicStructReader) -> structs.CarControlSP:
-  # 100 Hz in card: read fields directly, to_dict() alone costs more than the whole conversion
   return structs.CarControlSP(
     mads=_from_reader(structs.ModularAssistiveDrivingSystem, _MADS_FIELDS, struct.mads, ('state',)),
     params=[p.to_dict() for p in struct.params],
