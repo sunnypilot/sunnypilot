@@ -76,28 +76,48 @@ class ControlsExt(ModelStateBase):
 
   @staticmethod
   def get_lead_data(src: log.RadarState.LeadData) -> dict:
-    dep = src.deprecated
     return {
-      'dRel': src.dRel, 'yRel': src.yRel, 'vRel': src.vRel, 'aRel': dep.aRel, 'vLead': src.vLead,
-      'dPath': dep.dPath, 'vLat': dep.vLat, 'vLeadK': src.vLeadK, 'aLeadK': src.aLeadK, 'fcw': dep.fcw,
-      'status': src.present, 'aLeadTau': src.aLeadTau, 'modelProb': src.modelProb, 'radar': src.radar,
+      'dRel': src.dRel,
+      'yRel': src.yRel,
+      'vRel': src.vRel,
+      'aRel': src.deprecated.aRel,
+      'vLead': src.vLead,
+      'dPath': src.deprecated.dPath,
+      'vLat': src.deprecated.vLat,
+      'vLeadK': src.vLeadK,
+      'aLeadK': src.aLeadK,
+      'fcw': src.deprecated.fcw,
+      'status': src.present,
+      'aLeadTau': src.aLeadTau,
+      'modelProb': src.modelProb,
+      'radar': src.radar,
       'radarTrackId': src.radarTrackId,
     }
 
   def state_control_ext(self, sm: messaging.SubMaster) -> custom.CarControlSP:
     if sm.recv_frame['radarState'] != self._lead_frame:
       self._lead_frame = sm.recv_frame['radarState']
-      rs = sm['radarState']
-      self._leads = (self.get_lead_data(rs.leadOne), self.get_lead_data(rs.leadTwo))
+      self._leads = (self.get_lead_data(sm['radarState'].leadOne), self.get_lead_data(sm['radarState'].leadTwo))
 
+    # MADS state
     mads_src = sm['selfdriveStateSP'].mads
+    mads = {
+      'state': mads_src.state,
+      'enabled': mads_src.enabled,
+      'active': mads_src.active,
+      'available': mads_src.available,
+    }
+
+    # ICBM state
     icbm_src = sm['selfdriveStateSP'].intelligentCruiseButtonManagement
-    return custom.CarControlSP.new_message(
-      leadOne=self._leads[0],
-      leadTwo=self._leads[1],
-      mads={'state': mads_src.state, 'enabled': mads_src.enabled, 'active': mads_src.active, 'available': mads_src.available},
-      intelligentCruiseButtonManagement={'state': icbm_src.state, 'sendButton': icbm_src.sendButton, 'vTarget': icbm_src.vTarget},
-    )
+    icbm = {
+      'state': icbm_src.state,
+      'sendButton': icbm_src.sendButton,
+      'vTarget': icbm_src.vTarget,
+    }
+
+    return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
+                                           intelligentCruiseButtonManagement=icbm)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

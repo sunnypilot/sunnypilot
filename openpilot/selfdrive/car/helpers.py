@@ -72,12 +72,20 @@ def _lead_from_bytes(data: bytes) -> structs.LeadData:
     return _from_reader(structs.LeadData, _LEAD_FIELDS, lead)
 
 
+def _convert_lead(lead) -> structs.LeadData:
+  return _lead_from_bytes(lead.as_builder().to_bytes())
+
+
 def convert_carControlSP(struct: capnp.lib.capnp._DynamicStructReader) -> structs.CarControlSP:
   return structs.CarControlSP(
-    mads=_from_reader(structs.ModularAssistiveDrivingSystem, _MADS_FIELDS, struct.mads, ('state',)),
+    mads=_from_reader(structs.ModularAssistiveDrivingSystem, _MADS_FIELDS, struct.mads, enum_fields=('state',)),
     params=[p.to_dict() for p in struct.params],
-    leadOne=_lead_from_bytes(struct.leadOne.as_builder().to_bytes()),
-    leadTwo=_lead_from_bytes(struct.leadTwo.as_builder().to_bytes()),
-    intelligentCruiseButtonManagement=_from_reader(structs.IntelligentCruiseButtonManagement, _ICBM_FIELDS,
-                                                   struct.intelligentCruiseButtonManagement, ('state', 'sendButton')),
+    leadOne=_convert_lead(struct.leadOne),
+    leadTwo=_convert_lead(struct.leadTwo),
+    intelligentCruiseButtonManagement=_from_reader(
+      structs.IntelligentCruiseButtonManagement,
+      _ICBM_FIELDS,
+      struct.intelligentCruiseButtonManagement,
+      enum_fields=('state', 'sendButton'),
+    ),
   )
