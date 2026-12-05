@@ -1,5 +1,4 @@
 import capnp
-import functools
 from typing import Any
 
 from openpilot.cereal import custom
@@ -47,45 +46,3 @@ def convert_to_capnp(struct: structs.CarParamsSP | structs.CarStateSP) -> capnp.
     raise ValueError(f"Unsupported struct type: {type(struct)}")
 
   return struct_capnp
-
-
-def _live_fields(cls) -> tuple[str, ...]:
-  return tuple(f for f in getattr(cls, _FIELDS) if not f.endswith('DEPRECATED'))
-
-
-_MADS_FIELDS = _live_fields(structs.ModularAssistiveDrivingSystem)
-_LEAD_FIELDS = _live_fields(structs.LeadData)
-_ICBM_FIELDS = _live_fields(structs.IntelligentCruiseButtonManagement)
-
-
-def _from_reader(cls, fields: tuple[str, ...], reader, enum_fields: tuple[str, ...] = ()):
-  values = {f: getattr(reader, f) for f in fields}
-  for f in enum_fields:
-    values[f] = str(values[f])
-  return cls(**values)
-
-
-# cached objects are shared between calls, never mutate them
-@functools.lru_cache(maxsize=4)
-def _lead_from_bytes(data: bytes) -> structs.LeadData:
-  with custom.LeadData.from_bytes(data) as lead:
-    return _from_reader(structs.LeadData, _LEAD_FIELDS, lead)
-
-
-def _convert_lead(lead) -> structs.LeadData:
-  return _lead_from_bytes(lead.as_builder().to_bytes())
-
-
-def convert_carControlSP(struct: capnp.lib.capnp._DynamicStructReader) -> structs.CarControlSP:
-  return structs.CarControlSP(
-    mads=_from_reader(structs.ModularAssistiveDrivingSystem, _MADS_FIELDS, struct.mads, enum_fields=('state',)),
-    params=[p.to_dict() for p in struct.params],
-    leadOne=_convert_lead(struct.leadOne),
-    leadTwo=_convert_lead(struct.leadTwo),
-    intelligentCruiseButtonManagement=_from_reader(
-      structs.IntelligentCruiseButtonManagement,
-      _ICBM_FIELDS,
-      struct.intelligentCruiseButtonManagement,
-      enum_fields=('state', 'sendButton'),
-    ),
-  )
