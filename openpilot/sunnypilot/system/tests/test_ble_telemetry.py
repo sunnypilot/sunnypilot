@@ -30,6 +30,33 @@ class TestEngagementStatusDerivation(OpenpilotTestCase):
     assert derive_engagement_status("overriding", True, True, True, "enabled", override_long=True) == "override"
     assert derive_engagement_status("overriding", True, True, True, "enabled", override_long=False) == "engaged"
 
+  def test_capnp_enum_ordinals_and_strings(self):
+    from openpilot.cereal import custom, log
+
+    op_state = log.SelfdriveState.OpenpilotState
+    mads_state = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
+
+    cases = [
+      (op_state.enabled, True, True, True, mads_state.enabled, False, "engaged"),
+      (op_state.disabled, False, True, True, mads_state.enabled, False, "lat_only"),
+      (op_state.enabled, True, True, False, mads_state.disabled, False, "long_only"),
+      (op_state.disabled, False, True, False, mads_state.disabled, False, "disengaged"),
+      (op_state.preEnabled, False, True, True, mads_state.enabled, False, "override"),
+      (op_state.softDisabling, True, True, True, mads_state.enabled, False, "engaged"),
+      (op_state.disabled, False, True, True, mads_state.paused, False, "override"),
+      (op_state.enabled, True, True, True, mads_state.overriding, False, "override"),
+      (op_state.overriding, True, False, False, mads_state.disabled, False, "override"),
+      (op_state.overriding, True, True, True, mads_state.enabled, True, "override"),
+      (op_state.overriding, True, True, True, mads_state.enabled, False, "engaged"),
+    ]
+    for ss_enum, ss_en, mads_avail, mads_en, mads_enum, ov_long, expected in cases:
+      ss = log.SelfdriveState.new_message(state=ss_enum, enabled=ss_en).as_reader()
+      ss_sp = custom.SelfdriveStateSP.new_message(
+        mads={"state": mads_enum, "available": mads_avail, "enabled": mads_en},
+      ).as_reader()
+      assert derive_engagement_status(ss.state.raw, ss.enabled, ss_sp.mads.available, ss_sp.mads.enabled, ss_sp.mads.state.raw, ov_long) == expected
+      assert derive_engagement_status(str(ss.state), ss.enabled, ss_sp.mads.available, ss_sp.mads.enabled, str(ss_sp.mads.state), ov_long) == expected
+
 
 class TestTripTracker(OpenpilotTestCase):
   def test_onroad_offroad_lifecycle_and_buckets(self):

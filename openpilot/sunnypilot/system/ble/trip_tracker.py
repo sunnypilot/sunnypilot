@@ -37,14 +37,14 @@ def derive_engagement_status(
   override_long: bool = False,
 ) -> str:
   """Derive engagement status matching UIStateSP.update_status without importing raylib."""
-  if ss_state in ("preEnabled", 2):
+  if ss_state in ("preEnabled", 1):
     return "override"
 
-  if ss_state in ("overriding", 3):
+  if ss_state in ("overriding", 4):
     if not mads_available or override_long:
       return "override"
 
-  if mads_state in ("paused", "overriding", 1, 2):
+  if mads_state in ("paused", "overriding", 1, 4):
     return "override"
 
   if not mads_available:
@@ -69,8 +69,8 @@ class _Trip:
   metric: bool = True
   duration_s: float = 0.0
   distance_m: float = 0.0
-  dist: dict[str, float] = field(default_factory=lambda: {k: 0.0 for k in ALL_STATUSES})
-  time: dict[str, float] = field(default_factory=lambda: {k: 0.0 for k in ALL_STATUSES})
+  dist: dict[str, float] = field(default_factory=lambda: dict.fromkeys(ALL_STATUSES, 0.0))
+  time: dict[str, float] = field(default_factory=lambda: dict.fromkeys(ALL_STATUSES, 0.0))
   overrides: int = 0
   takeovers: int = 0
   hard_brakes: int = 0

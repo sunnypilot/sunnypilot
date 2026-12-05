@@ -206,21 +206,21 @@ class CerealTelemetryWorker:
           events = sm["onroadEvents"] if sm.valid["onroadEvents"] else ()
           override_long = any(e.overrideLongitudinal for e in events)
           status = derive_engagement_status(
-            ss_state=ss.state.raw if hasattr(ss.state, "raw") else ss.state,
+            ss_state=str(ss.state),
             ss_enabled=bool(ss.enabled),
             mads_available=bool(ss_sp.mads.available),
             mads_enabled=bool(ss_sp.mads.enabled),
-            mads_state=ss_sp.mads.state.raw if hasattr(ss_sp.mads.state, "raw") else ss_sp.mads.state,
+            mads_state=str(ss_sp.mads.state),
             override_long=override_long,
           )
         elif sm.valid["selfdriveState"]:
           ss = sm["selfdriveState"]
           status = derive_engagement_status(
-            ss_state=ss.state.raw if hasattr(ss.state, "raw") else ss.state,
+            ss_state=str(ss.state),
             ss_enabled=bool(ss.enabled),
             mads_available=False,
             mads_enabled=False,
-            mads_state=0,
+            mads_state="disabled",
           )
         else:
           status = "disengaged"
