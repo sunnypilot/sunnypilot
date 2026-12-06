@@ -58,6 +58,7 @@ RECONCILE_PERIOD = 1.0  # seconds
 CALL_TIMEOUT = 5.0  # seconds
 STOP_CALL_TIMEOUT = 0.5  # seconds, once stop() is called: the manager kills the process 5 s after SIGINT
 ENABLE_RETRY_AFTER = 10.0  # seconds enabled without a ready adapter
+ENABLE_RETRY_MAX = 60.0  # seconds
 RESTART_BACKOFF = 1.0  # seconds before a new manager replaces a failed one, doubling up to the maximum
 RESTART_BACKOFF_MAX = 60.0  # seconds
 
@@ -380,6 +381,7 @@ class Daemon:
     self._written: dict | None = None
     self._status: dict | None = None
     self._retry_at: float | None = None
+    self._retry_delay = ENABLE_RETRY_AFTER
 
   def new_manager(self) -> BluetoothManager:
     self.bt = BluetoothManager(
@@ -451,10 +453,12 @@ class Daemon:
     bt.set_enabled(enabled)
     if not enabled or bt.ready:
       self._retry_at = None
+      self._retry_delay = ENABLE_RETRY_AFTER
     elif self._retry_at is None:
-      self._retry_at = now + ENABLE_RETRY_AFTER
+      self._retry_at = now + self._retry_delay
     elif now >= self._retry_at:
-      self._retry_at = float("inf")
+      self._retry_delay = min(self._retry_delay * 2, ENABLE_RETRY_MAX)
+      self._retry_at = now + self._retry_delay
       cloudlog.warning("bluetooth: no adapter, writing BluetoothEnabled again")
       params.put_bool("BluetoothEnabled", True)
 

@@ -606,23 +606,25 @@ class TestDaemon(OpenpilotTestCase):
     daemon.step(101.0)
     bt.set_enabled.assert_called_with(False)
 
-  def test_enable_is_written_again_once_without_an_adapter(self, mocker):
+  def test_enable_is_retried_with_backoff_without_an_adapter(self, mocker):
     daemon, params, bt = make_daemon(mocker)
     mocker.patch.object(bm, "grant_count", return_value=1)
     for now in (100.0, 109.9):
       daemon.step(now)
     assert "BluetoothEnabled" not in params.puts
 
-    for now in (110.0, 111.0, 130.0):
+    for now, expected in ((110.0, 1), (129.9, 1), (130.0, 2), (169.9, 2), (170.0, 3), (229.9, 3), (230.0, 4)):
       daemon.step(now)
-    assert params.puts.count("BluetoothEnabled") == 1
+      assert params.puts.count("BluetoothEnabled") == expected
 
     bt.ready = True
-    daemon.step(131.0)
+    daemon.step(231.0)
     bt.ready = False
-    for now in (132.0, 142.0):
+    for now in (232.0, 241.9):
       daemon.step(now)
-    assert params.puts.count("BluetoothEnabled") == 2
+    assert params.puts.count("BluetoothEnabled") == 4
+    daemon.step(242.0)
+    assert params.puts.count("BluetoothEnabled") == 5
 
   def test_write_disconnects_the_phone(self, mocker):
     daemon, params, bt = make_daemon(mocker)
