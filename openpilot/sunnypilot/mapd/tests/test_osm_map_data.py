@@ -64,3 +64,8 @@ class TestOsmMapData(OpenpilotTestCase):
     position = self.read_position()
     self.assertAlmostEqual(position['latitude'], self.LATITUDE, delta=1e-6)
     self.assertAlmostEqual(position['longitude'], self.LONGITUDE, delta=1e-6)
+
+  def test_tick_without_any_known_position(self):
+    self.map_data.last_position = None
+    self.map_data.tick()
+    self.assertEqual(self.map_data.get_current_speed_limit(), 0.0)
