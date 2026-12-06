@@ -131,23 +131,43 @@ class Rpc:
   def _credentials(self, wifi) -> dict:
     return {"ssid": wifi.tethering_ssid, "password": wifi.tethering_password}
 
+  def _update_sm(self):
+    if self._sm is None:
+      from cereal import messaging
+      self._sm = messaging.SubMaster(["peripheralState", "deviceState"])
+    self._sm.update(0)
+    return self._sm
+
   def _battery_voltage(self) -> float | None:
     try:
-      if self._sm is None:
-        from cereal import messaging
-        self._sm = messaging.SubMaster(["peripheralState"])
-      self._sm.update(0)
-      if not self._sm.seen["peripheralState"]:
+      sm = self._update_sm()
+      if not sm.seen["peripheralState"]:
         return None
-      voltage = self._sm["peripheralState"].voltage / 1000.0  # mV on the wire
+      voltage = sm["peripheralState"].voltage / 1000.0  # mV on the wire
       return voltage if voltage > 0 else None
     except Exception:
       return None
 
+  def _device_state(self) -> dict:
+    try:
+      sm = self._update_sm()
+      if not sm.seen["deviceState"]:
+        return {}
+      ds = sm["deviceState"]
+      return {
+        "free_space_percent": float(ds.freeSpacePercent),
+        "thermal_status": str(ds.thermalStatus),
+        "max_temp_c": float(ds.maxTempC),
+      }
+    except Exception:
+      return {}
+
   def _status(self, grants: list[dict]) -> dict:
     status = {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
+              "device_type": HARDWARE.get_device_type(),
               "onroad": not self._params.get_bool("IsOffroad"), "engaged": self._params.get_bool("IsEngaged"),
               "network": _wifi_status(), "phones": len(grants), "capabilities": ["ssh"]}
+    status.update(self._device_state())
     battery_voltage = self._battery_voltage()
     if battery_voltage is not None:
       status["battery_voltage"] = battery_voltage
