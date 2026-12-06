@@ -15,6 +15,7 @@ from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS, i
 from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
 from openpilot.sunnypilot.sunnylink.capabilities import CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS, generate_capabilities
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
+from openpilot.sunnypilot.system.ble.telemetry import AVAILABLE_TOPICS
 
 # what sunnylink's getParams reports for a key that was never set and has no default
 UNSET_VALUES = {ParamKeyType.BOOL: False, ParamKeyType.INT: 0, ParamKeyType.FLOAT: 0.0, ParamKeyType.STRING: "", ParamKeyType.JSON: {}}
@@ -54,11 +55,12 @@ def _default_wifi():
 
 
 class Rpc:
-  def __init__(self, params, wifi=None):
+  def __init__(self, params, wifi=None, telemetry=None):
     self._params = params
     self._wifi_factory = wifi or _default_wifi
     self._wifi_obj = None
     self._sm = None
+    self._telemetry = telemetry
     self._pending: list[tuple[str, int, float]] = []  # hotspot.start waiting for the hotspot
 
   def handle(self, token: str, body: bytes, grants: list[dict], this: str | None, now: float) -> tuple[dict | None, str | None]:
@@ -118,6 +120,22 @@ class Rpc:
                                      "this": g["spki"] == this} for g in grants]), None
     if method == "phones.forgetSelf":
       return _envelope(rid, result={}), "forget"
+    if method == "telemetry.subscribe":
+      if self._telemetry is None:
+        raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
+      topics = args.get("topics")
+      if not isinstance(topics, dict):
+        raise _refused("topics must be an object")
+      subscribed = self._telemetry.subscribe(token, topics, now)
+      return _envelope(rid, result={"subscribed": subscribed, "available": list(AVAILABLE_TOPICS)}), None
+    if method == "telemetry.unsubscribe":
+      if self._telemetry is None:
+        raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
+      topics = args.get("topics")
+      if topics is not None and (not isinstance(topics, list) or not all(isinstance(t, str) for t in topics)):
+        raise _refused("topics must be a list of names")
+      self._telemetry.unsubscribe(token, topics)
+      return _envelope(rid, result={"ok": True}), None
     raise RpcError(METHOD_NOT_FOUND, f"unknown method {method}")
 
   def _wifi(self):
@@ -163,10 +181,14 @@ class Rpc:
       return {}
 
   def _status(self, grants: list[dict]) -> dict:
+    caps = ["ssh"]
+    if self._telemetry is not None:
+      caps.append("telemetry")
+
     status = {"version": get_version(), "agnos": HARDWARE.get_os_version(), "dongle_id": self._params.get("DongleId"),
               "device_type": HARDWARE.get_device_type(),
               "onroad": not self._params.get_bool("IsOffroad"), "engaged": self._params.get_bool("IsEngaged"),
-              "network": _wifi_status(), "phones": len(grants), "capabilities": ["ssh"]}
+              "network": _wifi_status(), "phones": len(grants), "capabilities": caps}
     status.update(self._device_state())
     battery_voltage = self._battery_voltage()
     if battery_voltage is not None:

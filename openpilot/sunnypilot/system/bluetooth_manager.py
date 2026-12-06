@@ -17,6 +17,7 @@ from jeepney.wrappers import Properties
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.system.ble.session import Engine
+from openpilot.sunnypilot.system.ble.telemetry import CerealTelemetryWorker, TelemetryHub
 from openpilot.sunnypilot.system.connect_phone import REQUEST_KEY, STATUS_KEY, WINDOW_KEY, ConnectPhoneWindow, grant_count
 
 BLUEZ = "org.bluez"
@@ -71,7 +72,9 @@ class BluetoothManager:
                on_tick: Callable[[], None] | None = None,
                stream_fds: Callable[[], list[tuple[int, int]]] | None = None,
                on_stream_ready: Callable[[int, bool, bool], None] | None = None,
-               has_active_session: Callable[[], bool] | None = None):
+               has_active_session: Callable[[], bool] | None = None,
+               wakeup_fd: int | None = None,
+               on_wakeup: Callable[[], None] | None = None):
     # all callbacks run on the run() thread
     self._on_write = on_write  # device path, value, mtu
     self._on_disconnect = on_disconnect  # device path
@@ -79,6 +82,8 @@ class BluetoothManager:
     self._stream_fds = stream_fds
     self._on_stream_ready = on_stream_ready
     self._has_active_session = has_active_session
+    self._wakeup_fd = wakeup_fd
+    self._on_wakeup = on_wakeup
     self._params = Params()
     self._conn = None
     self._enabled = False
@@ -146,7 +151,7 @@ class BluetoothManager:
       return
 
     entries = self._stream_fds() if self._stream_fds is not None else []
-    if not entries:
+    if not entries and self._wakeup_fd is None:
       try:
         self._dispatch(self._conn.receive(timeout=RECONCILE_PERIOD))
       except TimeoutError:
@@ -157,6 +162,11 @@ class BluetoothManager:
     sel = selectors.DefaultSelector()
     try:
       sel.register(dbus_fd, selectors.EVENT_READ, data="dbus")
+      if self._wakeup_fd is not None:
+        try:
+          sel.register(self._wakeup_fd, selectors.EVENT_READ, data="wakeup")
+        except (OSError, ValueError):
+          pass
       for fd, events in entries:
         try:
           sel.register(fd, events, data="stream")
@@ -170,6 +180,8 @@ class BluetoothManager:
               self._dispatch(self._conn.receive(timeout=0))
             except TimeoutError:
               break
+        elif key.data == "wakeup":
+          self._callback(self._on_wakeup)
         else:
           self._callback(
             self._on_stream_ready,
@@ -361,7 +373,9 @@ class Daemon:
   def __init__(self, params, window: ConnectPhoneWindow):
     self._params = params
     self._window = window
-    self._engine = Engine(params, window)
+    self._telemetry = TelemetryHub()
+    self._telemetry_worker = CerealTelemetryWorker(params, self._telemetry)
+    self._engine = Engine(params, window, telemetry=self._telemetry)
     self.bt = self.new_manager()
     self._refused: dict | None = None  # shown in place of the window state until the next request
     self._written: dict | None = None
@@ -377,8 +391,13 @@ class Daemon:
       stream_fds=self._engine.stream_selector_entries,
       on_stream_ready=self.on_stream_ready,
       has_active_session=lambda: self._engine.connected() > 0,
+      wakeup_fd=self._telemetry.wakeup_fd,
+      on_wakeup=self.on_telemetry_wakeup,
     )
     return self.bt
+
+  def on_telemetry_wakeup(self):
+    self._act(self._engine.drain_telemetry(time.monotonic()))
 
   def on_stream_ready(self, fd: int, readable: bool, writable: bool):
     self._act(self._engine.on_stream_ready(fd, readable, writable))
@@ -459,9 +478,11 @@ def main():
   # only a signal ends this loop
   exiting = threading.Event()
   daemon = Daemon(Params(), ConnectPhoneWindow())
+  daemon._telemetry_worker.start()
 
   def on_signal(*_):
     exiting.set()
+    daemon._telemetry_worker.stop()
     daemon.bt.stop()
 
   for sig in (signal.SIGINT, signal.SIGTERM):
