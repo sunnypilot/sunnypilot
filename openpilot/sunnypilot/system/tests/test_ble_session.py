@@ -560,6 +560,36 @@ class TestRpcOverSession(OpenpilotTestCase):
     wpa.return_value = {"mode": "AP", "wpa_state": "COMPLETED", "ssid": "weedle-1234"}
     assert phone.rpc("status.get", 1.0, rid=6)["result"]["network"] == {"wifi_ssid": None, "hotspot": True}
 
+  def test_status_get_battery_voltage(self, mocker):
+    h, phone = self.session(mocker)
+    mocker.patch("openpilot.sunnypilot.system.ble.rpc.get_version", return_value="0.9.0")
+    mocker.patch("openpilot.sunnypilot.system.ble.rpc.HARDWARE.get_os_version", return_value="19.9")
+    mocker.patch("openpilot.common.hardware.comma.hardware.wpa_supplicant_cmd",
+                 return_value={"mode": "station", "wpa_state": "COMPLETED", "ssid": "home"})
+    battery = mocker.patch("openpilot.sunnypilot.system.ble.rpc.Rpc._battery_voltage", return_value=12.3)
+    assert phone.rpc("status.get", 0.0, rid=5)["result"]["battery_voltage"] == 12.3
+    battery.return_value = None  # no peripheralState yet: the key is omitted, not null
+    assert "battery_voltage" not in phone.rpc("status.get", 1.0, rid=6)["result"]
+
+  def test_status_get_device_state(self, mocker):
+    h, phone = self.session(mocker)
+    mocker.patch("openpilot.sunnypilot.system.ble.rpc.get_version", return_value="0.9.0")
+    mocker.patch("openpilot.sunnypilot.system.ble.rpc.HARDWARE.get_os_version", return_value="19.9")
+    mocker.patch("openpilot.sunnypilot.system.ble.rpc.HARDWARE.get_device_type", return_value="mici")
+    mocker.patch("openpilot.common.hardware.comma.hardware.wpa_supplicant_cmd",
+                 return_value={"mode": "station", "wpa_state": "COMPLETED", "ssid": "home"})
+    ds = mocker.patch("openpilot.sunnypilot.system.ble.rpc.Rpc._device_state",
+                      return_value={"free_space_percent": 72.5, "thermal_status": "ok", "max_temp_c": 41.0})
+    result = phone.rpc("status.get", 0.0, rid=5)["result"]
+    assert result["device_type"] == "mici"
+    assert result["free_space_percent"] == 72.5
+    assert result["thermal_status"] == "ok"
+    assert result["max_temp_c"] == 41.0
+    ds.return_value = {}
+    empty = phone.rpc("status.get", 1.0, rid=6)["result"]
+    assert empty["device_type"] == "mici"
+    assert "free_space_percent" not in empty and "thermal_status" not in empty and "max_temp_c" not in empty
+
   def test_unknown_method_is_not_found(self, mocker):
     h, phone = self.session(mocker)
     assert phone.rpc("nope", 0.0)["error"]["code"] == -32601
