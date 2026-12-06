@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="320" viewBox="0 0 920 320" role="img" aria-labelledby="title desc">
+  <title id="title">Unrestricted speed limit indicator preview</title>
+  <desc id="desc">A preview of the on-road speed limit card showing the unrestricted sign.</desc>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1">
+      <stop offset="0" stop-color="#263039"/>
+      <stop offset="1" stop-color="#11171c"/>
+    </linearGradient>
+    <clipPath id="sign">
+      <circle cx="746" cy="154" r="78"/>
+    </clipPath>
+  </defs>
+  <rect width="920" height="320" rx="24" fill="url(#bg)"/>
+  <path d="M0 248 Q240 228 450 250 T920 238 V320 H0Z" fill="#20272d"/>
+  <path d="M0 284 Q240 265 460 284 T920 276" fill="none" stroke="#343d43" stroke-width="2"/>
+  <text x="52" y="72" fill="#d9e0e4" font-family="Arial, sans-serif" font-size="19" letter-spacing="2">SPEED LIMIT</text>
+  <text x="52" y="142" fill="#ffffff" font-family="Arial, sans-serif" font-size="54" font-weight="600">92</text>
+  <text x="55" y="177" fill="#aeb8bf" font-family="Arial, sans-serif" font-size="20">km/h</text>
+  <text x="52" y="244" fill="#9ba7ae" font-family="Arial, sans-serif" font-size="17">Current road: no fixed limit</text>
+  <circle cx="746" cy="154" r="87" fill="#ffffff"/>
+  <g clip-path="url(#sign)" stroke="#919b95" stroke-width="8" stroke-linecap="round">
+    <path d="M675 225 L817 83"/>
+    <path d="M691 241 L833 99"/>
+    <path d="M659 209 L801 67"/>
+    <path d="M643 193 L785 51"/>
+    <path d="M627 177 L769 35"/>
+  </g>
+  <circle cx="746" cy="154" r="82" fill="none" stroke="#919b95" stroke-width="5"/>
+  <text x="746" y="280" text-anchor="middle" fill="#d4dce1" font-family="Arial, sans-serif" font-size="17" letter-spacing="1">UNRESTRICTED ROAD</text>
+</svg>
