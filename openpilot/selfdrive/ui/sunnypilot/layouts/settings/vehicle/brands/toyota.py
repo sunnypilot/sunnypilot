@@ -30,6 +30,11 @@ DESCRIPTIONS = {
     'Enable smoother longitudinal control for TSS2 vehicles. ' +
     'Uses a custom speed-dependent integral gain curve for smoother traffic driving.'
   ),
+  'dsu_bypass_harness': tr_noop(
+    'Enable this only if a harness that reroutes the DSU to the camera CAN bus is installed. ' +
+    'sunnypilot will read the DSU signals from the camera bus and take over longitudinal control. ' +
+    'Turning this on without the harness installed will cause a CAN error.'
+  ),
 }
 
 
@@ -61,11 +66,24 @@ class ToyotaSettings(BrandSettings):
       enabled=lambda: not ui_state.engaged,
     )
 
+    self.dsu_bypass_harness = toggle_item_sp(
+      lambda: tr("DSU Bypass Harness for TSS-P"),
+      description=lambda: tr(DESCRIPTIONS["dsu_bypass_harness"]),
+      initial_state=ui_state.params.get_bool("ToyotaDSUBypassHarness"),
+      callback=self._on_enable_dsu_bypass_harness,
+      enabled=lambda: not ui_state.engaged,
+    )
+
     self.items = [
+      self.dsu_bypass_harness,
       self.enforce_stock_longitudinal,
       self.stop_and_go_hack,
       self.tss2_smooth,
     ]
+
+  def _on_enable_dsu_bypass_harness(self, state: bool):
+    ui_state.params.put_bool("ToyotaDSUBypassHarness", state)
+    ui_state.params.put_bool("OnroadCycleRequested", True)
 
   def _on_enable_enforce_stock_longitudinal(self, state: bool):
     if state:
