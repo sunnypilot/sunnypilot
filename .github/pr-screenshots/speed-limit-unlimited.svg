@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="320" viewBox="0 0 920 320" role="img" aria-labelledby="title desc">
+  <title id="title">Unrestricted speed limit preview</title>
+  <desc id="desc">On an unrestricted road section SLC targets the 130 km/h advisory speed and shows sign 282, drawn with the same geometry as SpeedLimitRenderer._render_unlimited.</desc>
+  <rect width="920" height="320" rx="24" fill="#161c21"/>
+  <g font-family="Arial, sans-serif">
+    <text x="60" y="80" fill="#d9e0e4" font-size="19" letter-spacing="2">SLC TARGET</text>
+    <text x="56" y="160" fill="#ffffff" font-size="64" font-weight="600">130</text>
+    <text x="60" y="196" fill="#aeb8bf" font-size="20">km/h</text>
+    <text x="60" y="256" fill="#9ba7ae" font-size="17">Unrestricted section: advisory speed, no offset</text>
+  </g>
+  <circle cx="720" cy="150" r="110" fill="#FFFFFF"/>
+  <circle cx="720" cy="150" r="100.1" fill="none" stroke="#000000" stroke-width="6.6"/>
+  <g stroke="#000000" stroke-width="3.3">
+    <line x1="642.9" y1="208.5" x2="778.5" y2="72.9"/>
+    <line x1="647.0" y1="213.6" x2="783.6" y2="77.0"/>
+    <line x1="651.6" y1="218.4" x2="788.4" y2="81.6"/>
+    <line x1="656.4" y1="223.0" x2="793.0" y2="86.4"/>
+    <line x1="661.5" y1="227.1" x2="797.1" y2="91.5"/>
+  </g>
+  <text x="720" y="295" text-anchor="middle" fill="#d4dce1" font-family="Arial, sans-serif" font-size="17" letter-spacing="1">UNRESTRICTED ROAD</text>
+</svg>
