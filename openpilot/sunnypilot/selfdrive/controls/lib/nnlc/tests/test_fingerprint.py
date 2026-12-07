@@ -47,8 +47,8 @@ class TestNNLCFingerprintBase(OpenpilotTestCase):
   @parameterized.expand(FINGERPRINT_NOT_TORQUE_NO_MATCH)
   def test_torque_toggles_not_torque_steering(self, car_name):
     params = Params()
-    params.put_bool("EnforceTorqueControl", True)
-    params.put_bool("NeuralNetworkLateralControl", True)
+    params.put_bool("EnforceTorqueControl", True, block=True)
+    params.put_bool("NeuralNetworkLateralControl", True, block=True)
     tuning = interfaces[car_name].get_non_essential_params(car_name).lateralTuning.which()
 
     CI = self._setup_platform(car_name)

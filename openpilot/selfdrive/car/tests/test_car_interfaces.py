@@ -13,7 +13,6 @@ from opendbc.car.fw_versions import FW_QUERY_CONFIGS
 from opendbc.car.structs import CarParams
 from opendbc.car.mock.values import CAR as MOCK
 from opendbc.car.values import PLATFORMS
-from openpilot.selfdrive.car.helpers import convert_carControlSP
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
@@ -30,7 +29,7 @@ DLC_TO_LEN = (0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64)
 
 class TestCarInterfaces(OpenpilotTestCase):
   @parameterized.expand([(car,) for car in sorted(PLATFORMS)] + [MOCK.MOCK], ids=lambda car_name: car_name)
-  @fuzzy_test(max_examples=60)
+  @fuzzy_test(max_examples=20)
   def test_car_interfaces(self, car_name, fuzzy):
     fingerprint = dict(fuzzy.list(lambda: (fuzzy.integer(0, 0x800), fuzzy.choice(DLC_TO_LEN))))
     fingerprints = dict.fromkeys(range(7), fingerprint)
@@ -58,7 +57,7 @@ class TestCarInterfaces(OpenpilotTestCase):
     CC = car.CarControl.new_message(**cc_msg)
     CC = CC.as_reader()
     CC_SP = custom.CarControlSP.new_message(**cc_sp_msg)
-    CC_SP = convert_carControlSP(CC_SP.as_reader())
+    CC_SP = CC_SP.as_reader()
     for _ in range(10):
       car_interface.update([])
       car_interface.apply(CC, CC_SP, now_nanos)

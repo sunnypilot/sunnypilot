@@ -15,6 +15,7 @@ from openpilot.tools.plotjuggler.juggle import DEMO_ROUTE, install
 PJ_DIR = os.path.join(BASEDIR, "openpilot/tools/plotjuggler")
 
 class TestPlotJuggler(OpenpilotTestCase):
+  SHARED_DOWNLOAD_CACHE = True  # reuse the demo route across runs; this tests PlotJuggler, not downloading
 
   @unittest.skipIf(not shutil.which('qmake'), "Qt not installed")
   def test_demo(self):
@@ -24,6 +25,7 @@ class TestPlotJuggler(OpenpilotTestCase):
     with subprocess.Popen(f'QT_QPA_PLATFORM=offscreen {pj} "{DEMO_ROUTE}/:2"',
                            stderr=subprocess.PIPE, shell=True, start_new_session=True) as p:
       # Wait for "Done reading Rlog data" signal from the plugin
+      assert p.stderr is not None
       output = "\n"
       with Timeout(180, error_msg=output):
         while output.splitlines()[-1] != "Done reading Rlog data":

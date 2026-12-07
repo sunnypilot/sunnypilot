@@ -123,7 +123,9 @@ def get_policy_npy_shapes(input_shapes: dict, is_supercombo: bool = False) -> tu
 
 
 def host_view(tensor: Tensor) -> np.ndarray: # QCOM -> CPU round trip of tfm takes 5ms longer than host memory view
-  return np.frombuffer(tensor._buffer()._host_mv(), dtype=np.float32).reshape(tensor.shape)
+  mv = tensor._buffer()._host_mv()
+  assert mv is not None
+  return np.frombuffer(mv, dtype=np.float32).reshape(tensor.shape)
 
 
 def generate_queues_and_npy(input_shapes: dict, frame_skip: int, device: str = Device.DEFAULT,
@@ -217,6 +219,7 @@ def make_run_policy(vision_runner, policy_runners: list, features_slice: slice, 
   npy_shapes, npy_sizes = get_policy_npy_shapes(input_shapes, is_supercombo=is_supercombo)
 
   def run_policy(warped, img_q, big_img_q, feat_q, desire_q=None, packed_npy_inputs=None, **kwargs):
+    assert packed_npy_inputs is not None
     packed_npy_inputs_dev = packed_npy_inputs.to(Device.DEFAULT)
     warped_dev = warped.to(Device.DEFAULT)
     Tensor.realize(packed_npy_inputs_dev, warped_dev)
@@ -371,15 +374,6 @@ def _compile_warp_resolution_worker(cam_w, cam_h, model_w, model_h, benchmark_ru
 
 
 if __name__ == "__main__":
-  if 'USB' in os.getenv('DEV', '') or os.getenv('CHESTNUT'):
-    from openpilot.system.hardware.chestnut.flash import link_up
-    for _ in range(10):
-      if link_up():
-        break
-      time.sleep(1)
-    else:
-      raise RuntimeError("Chestnut not ready, skipping big model build")
-
   parser = argparse.ArgumentParser(description="Compile combined JIT pkl for sunnypilot modeld_v2")
   parser.add_argument('--model-type', choices=MODEL_TYPES, required=True)
   parser.add_argument('--model-size', type=_parse_size, required=True, help='model input WxH')
@@ -396,7 +390,7 @@ if __name__ == "__main__":
 
   args = parser.parse_args()
   model_w, model_h = args.model_size
-  output_data = {}
+  output_data: dict[Any, Any] = {}
 
   is_unified_supercombo = False
   if args.model_type == 'supercombo':

@@ -23,10 +23,10 @@ from opendbc.car.car_helpers import get_car, interfaces
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.timeout import Timeout
-from openpilot.common.realtime import DT_CTRL
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.selfdrive.car.card import convert_to_capnp
+from openpilot.system.manager.process import NativeProcess, PythonProcess
 from openpilot.selfdrive.test.process_replay.vision_meta import meta_from_camera_state, available_streams
 from openpilot.selfdrive.test.process_replay.capture import ProcessOutputCapture
 from openpilot.tools.lib.logreader import LogIterable
@@ -167,6 +167,7 @@ class ProcessContainer:
     return self.cfg.subs
 
   def _clean_env(self):
+    assert self.environ_config is not None
     for k in self.environ_config.keys():
       if k in os.environ:
         del os.environ[k]
@@ -216,7 +217,8 @@ class ProcessContainer:
 
   def _start_process(self):
     if self.capture is not None:
-      self.process.launcher = LauncherWithCapture(self.capture, self.process.launcher)  # ty: ignore[invalid-assignment]  # intentional wrapper
+      assert isinstance(self.process, NativeProcess | PythonProcess)
+      self.process.launcher = LauncherWithCapture(self.capture, self.process.launcher)
     self.process.start()
 
   def start(
@@ -255,6 +257,7 @@ class ProcessContainer:
     with self.prefix:
       self.process.signal(signal.SIGKILL)
       self.process.stop()
+      assert self.rc is not None
       self.rc.close_context()
       self.prefix.clean_dirs()
       self._clean_env()
@@ -483,7 +486,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="plannerd",
-    pubs=["modelV2", "carControl", "carState", "controlsState", "radarState", "selfdriveState"],
+    pubs=["modelV2", "carControl", "carState", "controlsState", "radarState", "selfdriveState", "vehicleParameters"],
     subs=["longitudinalPlan", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.solverExecutionTime"],
     init_callback=get_car_params_callback,
@@ -788,23 +791,6 @@ def generate_environ_config(CP=None, fingerprint=None, log_dir=None) -> dict[str
     environ_dict["FINGERPRINT"] = ""
 
   return environ_dict
-
-
-def check_openpilot_enabled(msgs: LogIterable) -> bool:
-  cur_enabled_count = 0
-  max_enabled_count = 0
-  for msg in msgs:
-    if msg.which() == "carParams":
-      if msg.carParams.notCar:
-        return True
-    elif msg.which() == "selfdriveState":
-      if msg.selfdriveState.active:
-        cur_enabled_count += 1
-      else:
-        cur_enabled_count = 0
-      max_enabled_count = max(max_enabled_count, cur_enabled_count)
-
-  return max_enabled_count > int(10. / DT_CTRL)
 
 
 def check_most_messages_valid(msgs: LogIterable, threshold: float = 0.9) -> bool:

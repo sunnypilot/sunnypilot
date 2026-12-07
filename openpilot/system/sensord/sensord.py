@@ -10,7 +10,7 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.utils import sudo_write
 from openpilot.common.realtime import config_realtime_process, Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.common.gpio import gpiochip_get_ro_value_fd, gpioevent_data
+from openpilot.common.gpio import gpiochip_get_ro_value_fd, gpioevent_data, get_irqs_for_action
 
 from openpilot.system.sensord.sensors.i2c_sensor import Sensor
 from openpilot.system.sensord.sensors.lsm6ds3_accel import LSM6DS3_Accel
@@ -32,11 +32,8 @@ def interrupt_loop(sensors: list[tuple[Sensor, str, bool]], event) -> None:
   fd = gpiochip_get_ro_value_fd("sensord", 0, 84)
 
   # Configure IRQ affinity
-  irq_path = "/proc/irq/336/smp_affinity_list"
-  if not os.path.exists(irq_path):
-    irq_path = "/proc/irq/335/smp_affinity_list"
-  if os.path.exists(irq_path):
-    sudo_write('1\n', irq_path)
+  for irq in get_irqs_for_action("sensord"):
+    sudo_write('2\n', f"/proc/irq/{irq}/smp_affinity_list")
 
   offset = time.time_ns() - time.monotonic_ns()
 
@@ -92,7 +89,9 @@ def polling_loop(sensor: Sensor, service: str, event: threading.Event) -> None:
     rk.keep_time()
 
 def main() -> None:
-  config_realtime_process([1, ], 1)
+  # with its IRQ, and off the cores AGNOS keeps for everything but openpilot
+  # above the realtime processes that float over cores 0-3, they land on core 2 when AGNOS keeps 0 and 1 busy
+  config_realtime_process([2, ], 10)
 
   sensors_cfg = [
     (LSM6DS3_Accel(I2C_BUS_IMU), "accelerometer", True),
