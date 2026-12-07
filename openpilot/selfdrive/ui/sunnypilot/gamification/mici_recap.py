@@ -147,7 +147,7 @@ class MiciPitBoardRecap(NavWidget):
 
     is_metric = ui_state.is_metric
     anim_frame = int(now / ASCII_FLIP_S) % 2
-    card_rect = rl.Rectangle(rect.x + 8, rect.y + 8, rect.width - 16, rect.height - 16)
+    card_rect = rl.Rectangle(rect.x + 12, rect.y + 16, rect.width - 24, rect.height - 32)
 
     if kind == "trip":
       target_pct = int(payload.get("engagement_pct", 0))
@@ -233,7 +233,7 @@ def _build_bests_cards(snap: dict[str, Any], include_empty_slots: bool = False) 
 class MiciPitBoardCard(Widget):
   """Single Pit Board card sized cleanly for native comma four horizontal NavScroller."""
 
-  def __init__(self, kind: str, payload: Any, width: int = 472, height: int = 212):
+  def __init__(self, kind: str, payload: Any, width: int = 436, height: int = 190):
     super().__init__()
     self._kind = kind
     self._payload = payload
@@ -405,7 +405,7 @@ class MiciPitBoardMenu(NavScroller):
         -(float(a.get("progress", 0.0)) / max(1.0, float(a.get("target", 1.0)))),
       )
     )
-    cards = [MiciPitBoardCard("badge", a, width=486) for a in (*unlocked, *locked)]
+    cards = [MiciPitBoardCard("badge", a, width=456, height=190) for a in (*unlocked, *locked)]
     gui_app.push_widget(MiciPitBoardScroller(cards))
 
   def _open_bests(self):
