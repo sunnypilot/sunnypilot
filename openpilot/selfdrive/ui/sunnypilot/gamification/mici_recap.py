@@ -13,13 +13,13 @@ import raylib_nb as rl
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.sunnypilot.gamification.pit_board import (
   PB_BLACK,
-  PB_MUTED,
-  PB_WHITE,
-  draw_deck_counter,
+  PB_CYAN,
+  PB_EMERALD,
+  draw_badge_card,
+  draw_drives_card,
   draw_home_tile,
-  draw_lifetime_stats_board,
-  draw_locked_achievement_card,
   draw_pb_board,
+  draw_stat_hero_card,
   draw_streak_board,
   draw_trip_gauge,
   draw_unlock_poster,
@@ -27,9 +27,9 @@ from openpilot.selfdrive.ui.sunnypilot.gamification.pit_board import (
 )
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
-from openpilot.system.ui.lib.application import FontWeight, MousePos, gui_app
+from openpilot.system.ui.lib.application import MousePos, gui_app
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.system.ui.widgets.scroller import NavScroller
 
@@ -101,7 +101,6 @@ class MiciPitBoardRecap(NavWidget):
     if self.is_dismissing or not self._beats:
       return
     rel_x = mouse_pos.x - self._rect.x
-    # Manual tap pauses auto-dismiss countdown and steps through beats (or extra unlocks)
     self._auto_play = False
     kind, payload = self._beats[self._beat_idx]
     if rel_x >= self._rect.width * 0.35:
@@ -148,32 +147,33 @@ class MiciPitBoardRecap(NavWidget):
 
     is_metric = ui_state.is_metric
     anim_frame = int(now / ASCII_FLIP_S) % 2
+    card_rect = rl.Rectangle(rect.x + 8, rect.y + 8, rect.width - 16, rect.height - 16)
 
     if kind == "trip":
       target_pct = int(payload.get("engagement_pct", 0))
       u = min(1.0, elapsed / TRIP_SWEEP_S)
       eased = 1.0 - (1.0 - u) ** 3
       shown_pct = max(0, int(round(target_pct * eased)))
-      draw_trip_gauge(rect, shown_pct, float(payload.get("assisted_m", 0.0)), is_metric)
+      draw_trip_gauge(card_rect, shown_pct, float(payload.get("assisted_m", 0.0)), is_metric, dm_nags=int(payload.get("dm_nags", 0)))
     elif kind == "streak":
-      draw_streak_board(rect, payload)
+      draw_streak_board(card_rect, payload)
     elif kind == "pb":
-      draw_pb_board(rect, payload, is_metric)
+      draw_pb_board(card_rect, payload, is_metric)
     elif kind == "unlock":
       unlocks = payload if isinstance(payload, list) else [payload]
       idx = min(self._unlock_cycle_idx, len(unlocks) - 1)
       rem = max(0, len(unlocks) - 1 - idx)
-      draw_unlock_poster(rect, unlocks[idx], anim_frame=anim_frame, more_count=rem)
+      draw_unlock_poster(card_rect, unlocks[idx], anim_frame=anim_frame, more_count=rem)
     elif kind == "tile":
-      draw_home_tile(rect, payload, is_metric)
+      draw_home_tile(card_rect, payload, is_metric)
 
-    # Subtle 3px top beat progress scrubber during auto-play
+    # Subtle 3px top progress bar during auto-play
     if self._auto_play and dur > 0:
       ratio = min(1.0, elapsed / dur)
-      rl.draw_rectangle_rec(rl.Rectangle(rect.x, rect.y, rect.width * ratio, 3), rl.Color(255, 255, 255, 160))
+      rl.draw_rectangle_rec(rl.Rectangle(rect.x, rect.y, rect.width * ratio, 3), rl.Color(255, 255, 255, 140))
 
 
-def _build_bests_cards(snap: dict[str, Any]) -> list[tuple[str, Any]]:
+def _build_bests_cards(snap: dict[str, Any], include_empty_slots: bool = False) -> list[tuple[str, Any]]:
   cards: list[tuple[str, Any]] = []
   all_time = snap.get("all_time_bests") or {}
   at_specs = (
@@ -183,9 +183,9 @@ def _build_bests_cards(snap: dict[str, Any]) -> list[tuple[str, Any]]:
   )
   for metric, header in at_specs:
     entry = all_time.get(metric)
-    if isinstance(entry, dict) and float(entry.get("value", 0.0)) > 0.0:
-      val = float(entry["value"])
-      prev = float(entry.get("prev_value", 0.0))
+    val = float(entry.get("value", 0.0)) if isinstance(entry, dict) else 0.0
+    prev = float(entry.get("prev_value", 0.0)) if isinstance(entry, dict) else 0.0
+    if val > 0.0 or include_empty_slots:
       cards.append((
         "pb",
         {
@@ -197,11 +197,6 @@ def _build_bests_cards(snap: dict[str, Any]) -> list[tuple[str, Any]]:
           "delta": max(0.0, val - prev),
         },
       ))
-
-  if not cards:
-    last_trip = snap.get("last_trip") or {}
-    for pb in (last_trip.get("personal_bests") or []):
-      cards.append(("pb", pb))
 
   for mb in (snap.get("model_bests") or []):
     scope = str(mb.get("scope", "MODEL"))
@@ -235,59 +230,76 @@ def _build_bests_cards(snap: dict[str, Any]) -> list[tuple[str, Any]]:
   return cards
 
 
-class MiciPitBoardDeck(NavWidget):
-  """Full-screen offroad Pit Board card browser (tap right=next, tap left=prev, swipe down=back)."""
+class MiciPitBoardCard(Widget):
+  """Single Pit Board card sized cleanly for native comma four horizontal NavScroller."""
 
-  def __init__(self, cards: list[tuple[str, Any]]):
+  def __init__(self, kind: str, payload: Any, width: int = 472, height: int = 212):
     super().__init__()
-    self._cards: list[tuple[str, Any]] = list(cards)
-    self._idx: int = 0
-
-  def _handle_mouse_release(self, mouse_pos: MousePos):
-    if self.is_dismissing or not self._cards:
-      return
-    rel_x = mouse_pos.x - self._rect.x
-    if rel_x >= self._rect.width * 0.4:
-      self._idx = (self._idx + 1) % len(self._cards)
-    else:
-      self._idx = (self._idx - 1) % len(self._cards)
+    self._kind = kind
+    self._payload = payload
+    self.set_rect(rl.Rectangle(0, 0, width, height))
 
   def _render(self, rect: rl.Rectangle):
-    if ui_state.started and not self.is_dismissing:
-      self.dismiss()
-      return
-    rl.draw_rectangle_rec(rect, PB_BLACK)
-    if not self._cards:
-      font = gui_app.font(FontWeight.BOLD)
-      font_m = gui_app.font(FontWeight.MONO)
-      t1 = "PIT BOARD READY"
-      m1 = measure_text_cached(font, t1, 44)
-      rl.draw_text_ex(font, t1, rl.Vector2(rect.x + (rect.width - m1.x) / 2, rect.y + 76), 44, 0, PB_WHITE)
-      t2 = "TAKE A DRIVE TO START"
-      m2 = measure_text_cached(font_m, t2, 18)
-      rl.draw_text_ex(font_m, t2, rl.Vector2(rect.x + (rect.width - m2.x) / 2, rect.y + 144), 18, 0, PB_MUTED)
-      return
-
-    kind, payload = self._cards[self._idx]
     is_metric = ui_state.is_metric
     anim_frame = int(rl.get_time() / ASCII_FLIP_S) % 2
 
-    if kind == "tile":
-      draw_home_tile(rect, payload, is_metric, right_label="NEXT")
-    elif kind == "lifetime":
-      draw_lifetime_stats_board(rect, payload, is_metric)
-    elif kind == "streak":
-      draw_streak_board(rect, payload)
-    elif kind == "trip":
-      draw_trip_gauge(rect, int(payload.get("engagement_pct", 0)), float(payload.get("assisted_m", 0.0)), is_metric)
-    elif kind == "pb":
-      draw_pb_board(rect, payload, is_metric)
-    elif kind == "unlock":
-      draw_unlock_poster(rect, payload, anim_frame=anim_frame, more_count=0)
-    elif kind == "locked":
-      draw_locked_achievement_card(rect, payload, is_metric)
+    if self._kind == "assisted":
+      lifetime = self._payload.get("lifetime") or {}
+      total_m = float(lifetime.get("total_m", 0.0))
+      assisted_m = float(lifetime.get("assisted_m", 0.0))
+      pct = int(round((assisted_m / total_m) * 100.0)) if total_m > 1.0 else 0
+      dist_val, dist_unit = format_distance(assisted_m, is_metric)
+      draw_stat_hero_card(
+        rect,
+        label="ASSISTED",
+        right_label=f"{pct}% OVERALL",
+        value_str=dist_val,
+        unit_str=dist_unit,
+        accent=PB_EMERALD,
+        fill_ratio=pct / 100.0,
+      )
+    elif self._kind == "streak":
+      draw_streak_board(rect, self._payload)
+    elif self._kind == "drives":
+      draw_drives_card(rect, self._payload)
+    elif self._kind == "longest":
+      lifetime = self._payload.get("lifetime") or {}
+      run_val, run_unit = format_distance(float(lifetime.get("max_smooth_run_m", 0.0)), is_metric)
+      draw_stat_hero_card(
+        rect,
+        label="LONGEST RUN",
+        right_label="SMOOTH",
+        value_str=run_val,
+        unit_str=run_unit,
+        accent=PB_CYAN,
+        sub_text="UNINTERRUPTED ASSISTED",
+      )
+    elif self._kind == "trip":
+      draw_trip_gauge(
+        rect,
+        int(self._payload.get("engagement_pct", 0)),
+        float(self._payload.get("assisted_m", 0.0)),
+        is_metric,
+        dm_nags=int(self._payload.get("dm_nags", 0)),
+      )
+    elif self._kind == "pb":
+      draw_pb_board(rect, self._payload, is_metric)
+    elif self._kind == "badge":
+      draw_badge_card(rect, self._payload, is_metric, anim_frame=anim_frame, more_count=0)
 
-    draw_deck_counter(rect, self._idx, len(self._cards))
+
+class MiciPitBoardScroller(NavScroller):
+  """Native comma four horizontal swipe carousel of OLED Pit Board cards."""
+
+  def __init__(self, cards: list[MiciPitBoardCard]):
+    super().__init__()
+    self._scroller.add_widgets(cards)
+
+  def _update_state(self):
+    if ui_state.started and not self.is_dismissing:
+      self.dismiss()
+      return
+    super()._update_state()
 
 
 class MiciPitBoardMenu(NavScroller):
@@ -346,9 +358,9 @@ class MiciPitBoardMenu(NavScroller):
 
     self._badges_btn.set_value(f"{unlocked}/{total_ach} unlocked")
 
-    bests_cards = _build_bests_cards(snap)
-    if bests_cards:
-      n_bests = len(bests_cards)
+    recorded_bests = _build_bests_cards(snap, include_empty_slots=False)
+    if recorded_bests:
+      n_bests = len(recorded_bests)
       self._bests_btn.set_value(f"{n_bests} {'record' if n_bests == 1 else 'records'}")
     else:
       self._bests_btn.set_value("drive to set")
@@ -371,15 +383,16 @@ class MiciPitBoardMenu(NavScroller):
   def _open_stats(self):
     snap = self._store.get_or_empty_snapshot(force=True)
     profile = snap.get("profile") or {}
-    cards: list[tuple[str, Any]] = [
-      ("tile", profile),
-      ("lifetime", profile),
-      ("streak", profile.get("streak") or {}),
+    cards = [
+      MiciPitBoardCard("assisted", profile),
+      MiciPitBoardCard("streak", profile.get("streak") or {}),
+      MiciPitBoardCard("drives", profile),
+      MiciPitBoardCard("longest", profile),
     ]
     last_trip = snap.get("last_trip")
     if last_trip and last_trip.get("trip"):
-      cards.append(("trip", last_trip["trip"]))
-    gui_app.push_widget(MiciPitBoardDeck(cards))
+      cards.append(MiciPitBoardCard("trip", last_trip["trip"]))
+    gui_app.push_widget(MiciPitBoardScroller(cards))
 
   def _open_badges(self):
     snap = self._store.get_or_empty_snapshot(force=True)
@@ -392,15 +405,14 @@ class MiciPitBoardMenu(NavScroller):
         -(float(a.get("progress", 0.0)) / max(1.0, float(a.get("target", 1.0)))),
       )
     )
-    cards: list[tuple[str, Any]] = [("unlock", a) for a in unlocked] + [("locked", a) for a in locked]
-    gui_app.push_widget(MiciPitBoardDeck(cards))
+    cards = [MiciPitBoardCard("badge", a, width=486) for a in (*unlocked, *locked)]
+    gui_app.push_widget(MiciPitBoardScroller(cards))
 
   def _open_bests(self):
     snap = self._store.get_or_empty_snapshot(force=True)
-    cards = _build_bests_cards(snap)
-    if not cards:
-      cards = [("lifetime", snap.get("profile") or {})]
-    gui_app.push_widget(MiciPitBoardDeck(cards))
+    bests = _build_bests_cards(snap, include_empty_slots=True)
+    cards = [MiciPitBoardCard(kind, payload) for kind, payload in bests]
+    gui_app.push_widget(MiciPitBoardScroller(cards))
 
   def _open_last_recap(self):
     if self._recap.load_latest(auto_play=True):
