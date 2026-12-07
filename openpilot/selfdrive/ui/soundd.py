@@ -12,25 +12,23 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
-from openpilot.common.hardware import HARDWARE
 
 from openpilot.sunnypilot.selfdrive.ui.quiet_mode import QuietMode
+from openpilot.sunnypilot.selfdrive.ui.robotic_sounds import REACTIVE_CHIRP_IDS, RoboticSoundPack
 
 SAMPLE_RATE = 48000
 SAMPLE_BUFFER = 4096 # (approx 100ms)
 MAX_VOLUME = 1.0
-MIN_VOLUME = 0.1
+
+AMBIENT_DB = 10.0 # DB where MIN_VOLUME is applied
+DB_SCALE = 25.0 # AMBIENT_DB + DB_SCALE is where MAX_VOLUME is applied
+MIN_VOLUME = 0.45
+
 ALERT_RAMP_TIME = 4 # seconds to ramp to max volume for immediate warnings
 SELFDRIVE_STATE_TIMEOUT = 5 # 5 seconds
 FILTER_DT = 1. / (micd.SAMPLE_RATE / micd.FFT_SAMPLES)
 
-AMBIENT_DB = 26 # DB where MIN_VOLUME is applied
-DB_SCALE = 30 # AMBIENT_DB + DB_SCALE is where MAX_VOLUME is applied
-
 VOLUME_BASE = 20
-if HARDWARE.get_device_type() == "tizi":
-  AMBIENT_DB = 30
-  VOLUME_BASE = 10
 
 REINIT_RETRY_INTERVAL = 3.0
 
@@ -80,6 +78,7 @@ def check_selfdrive_timeout_alert(sm):
 class Soundd(QuietMode):
   def __init__(self):
     super().__init__()
+    self.robotic_sound_pack = RoboticSoundPack(self.params, SAMPLE_RATE)
 
     self.load_sounds()
 
@@ -111,13 +110,32 @@ class Soundd(QuietMode):
         length = wavefile.getnframes()
         self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
 
+    self.robotic_sound_pack.load()
+
+  def load_param(self) -> None:
+    prev_frame = self._frame
+    super().load_param()
+    if self._frame != prev_frame and self._frame % 50 == 0:
+      if self.robotic_sound_pack.refresh_param():
+        self.current_sound_frame = 0
+
+  def _sound_buffer(self, alert_id: int) -> np.ndarray | None:
+    """Resolve the buffer for an alert id, or None when this id has no sound loaded."""
+    if alert_id == AudibleAlert.none:
+      return None
+    try:
+      return self.robotic_sound_pack.get_buffer(alert_id, self.loaded_sounds)
+    except KeyError:
+      return None
+
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
     ret = np.zeros(frames, dtype=np.float32)
+    sound_data = self._sound_buffer(self.current_alert)
 
-    if self.should_play_sound(self.current_alert):
-      num_loops = sound_list[self.current_alert][1]
-      sound_data = self.loaded_sounds[self.current_alert]
+    if sound_data is not None:
+      audible = self.should_play_sound(self.current_alert)
+      num_loops = 1 if self.current_alert in REACTIVE_CHIRP_IDS else sound_list[self.current_alert][1]
       written_frames = 0
 
       current_sound_frame = self.current_sound_frame % len(sound_data)
@@ -126,7 +144,8 @@ class Soundd(QuietMode):
       while written_frames < frames and (num_loops is None or loops < num_loops):
         available_frames = sound_data.shape[0] - current_sound_frame
         frames_to_write = min(available_frames, frames - written_frames)
-        ret[written_frames:written_frames+frames_to_write] = sound_data[current_sound_frame:current_sound_frame+frames_to_write]
+        if audible:
+          ret[written_frames:written_frames+frames_to_write] = sound_data[current_sound_frame:current_sound_frame+frames_to_write]
         written_frames += frames_to_write
         self.current_sound_frame += frames_to_write
         current_sound_frame = self.current_sound_frame % len(sound_data)
@@ -136,17 +155,35 @@ class Soundd(QuietMode):
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    vol = self.current_volume
+    if self.robotic_sound_pack.enabled and not self.enabled and self.current_alert != AudibleAlert.none:
+      vol = max(vol, 0.35)
+    return ret * vol
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
     data_out[:frames, 0] = self.get_sound_data(frames)
 
+  def _note_play(self, alert_id: int) -> None:
+    """Log the alert start together with the routing decision and the gain it plays at."""
+    if alert_id == AudibleAlert.none:
+      return
+
+    audible = self.should_play_sound(alert_id)
+    robotic = self.robotic_sound_pack.enabled and alert_id in self.robotic_sound_pack.sounds
+    cloudlog.debug(f"soundd play alert={alert_id} robotic={robotic} audible={audible} gain={self.current_volume:.2f}")
+
   def update_alert(self, new_alert):
-    current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_alert])
+    current_buffer = self._sound_buffer(self.current_alert)
+    current_alert_played_once = current_buffer is None or self.current_sound_frame >= len(current_buffer)
     # let looping sounds finish the current loop instead of cutting off mid tone
-    if new_alert == AudibleAlert.none and self.current_alert != AudibleAlert.none and sound_list[self.current_alert][1] is None:
+    if (
+      new_alert == AudibleAlert.none
+      and self.current_alert != AudibleAlert.none
+      and self.current_alert not in REACTIVE_CHIRP_IDS
+      and sound_list[self.current_alert][1] is None
+    ):
       if current_alert_played_once:
         self.pending_stop = True
       else:
@@ -160,6 +197,8 @@ class Soundd(QuietMode):
         self.ramp_start_time = time.monotonic()
       self.current_alert = new_alert
       self.current_sound_frame = 0
+      self.robotic_sound_pack.start_alert(new_alert)
+      self._note_play(new_alert)
 
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
@@ -171,6 +210,12 @@ class Soundd(QuietMode):
     elif self.selfdrive_timeout_alert:
       self.update_alert(AudibleAlert.none)
       self.selfdrive_timeout_alert = False
+
+    # Trigger playful one-shot robotic chirps only when idle (never preempting safety alerts)
+    if self.robotic_sound_pack.enabled and self.current_alert == AudibleAlert.none:
+      chirp = self.robotic_sound_pack.detect_reactive_chirp(sm)
+      if chirp is not None:
+        self.update_alert(chirp)
 
   def calculate_volume(self, weighted_db):
     volume = ((weighted_db - AMBIENT_DB) / DB_SCALE) * (MAX_VOLUME - MIN_VOLUME) + MIN_VOLUME
@@ -215,7 +260,7 @@ class Soundd(QuietMode):
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'selfdriveStateSP', 'soundPressure', 'userBookmark', 'bookmarkButton'])
     rk = Ratekeeper(20)
     stream = None
     last_reinit_time: float | None = None
