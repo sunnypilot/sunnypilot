@@ -419,6 +419,15 @@ class GamificationDB:
         for r in conn.execute("SELECT * FROM trips ORDER BY trip_seq DESC LIMIT 10").fetchall()
       ]
 
+      all_time_bests = {
+        r["metric"]: {
+          "value": round(float(r["value"]), 1),
+          "prev_value": round(float(r["prev_value"]), 1),
+          "trip_id": r["trip_id"],
+        }
+        for r in conn.execute("SELECT metric, value, prev_value, trip_id FROM all_time_bests").fetchall()
+      }
+
       unsynced_row = conn.execute("SELECT COUNT(*) AS c FROM trips WHERE synced_at IS NULL").fetchone()
 
       return {
@@ -432,6 +441,7 @@ class GamificationDB:
           "total_achievements": len(catalog),
           "unsynced_trips": int(unsynced_row["c"]),
         },
+        "all_time_bests": all_time_bests,
         "model_bests": model_bests,
         "achievements": achievements_list,
         "recent_trips": recent_trips,

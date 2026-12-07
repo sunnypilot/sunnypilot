@@ -193,7 +193,12 @@ class TestDBPacingPBAndOutbox(unittest.TestCase):
     self.assertEqual(marked, 1)
     self.assertEqual(len(self.db.get_unsynced_trips()), 1)
 
-    # SnapshotStore unseen detection
+    # SnapshotStore unseen detection & all_time_bests exposure
+    self.assertIn("all_time_bests", snap2)
+    self.assertAlmostEqual(snap2["all_time_bests"]["longest_run_m"]["value"], 18.0 * METERS_PER_MILE, delta=5.0)
+    self.assertAlmostEqual(snap2["all_time_bests"]["clean_run_m"]["value"], 22.0 * METERS_PER_MILE, delta=5.0)
+    self.assertAlmostEqual(snap2["all_time_bests"]["trip_assisted_m"]["value"], 22.0 * METERS_PER_MILE, delta=5.0)
+
     store = SnapshotStore(snapshot_file=self.root / "ui_snapshot.json", seen_file=self.root / "seen_trip.txt")
     self.assertTrue(store.has_unseen_trip())
     store.mark_trip_seen()
@@ -225,6 +230,20 @@ class TestDBPacingPBAndOutbox(unittest.TestCase):
         os.environ.pop("GAMIFICATION_ROOT", None)
       else:
         os.environ["GAMIFICATION_ROOT"] = old_env
+
+  def test_empty_snapshot_fallback_before_first_drive(self):
+    store = SnapshotStore(
+      snapshot_file=self.root / "does_not_exist.json",
+      seen_file=self.root / "missing_seen.txt",
+    )
+    self.assertIsNone(store.get_snapshot(force=True))
+    empty = store.get_or_empty_snapshot(force=True)
+    self.assertEqual(empty["profile"]["streak"]["current_days"], 0)
+    self.assertEqual(empty["profile"]["lifetime"]["trips"], 0)
+    self.assertEqual(empty["profile"]["unlocked_count"], 0)
+    self.assertEqual(len(empty["achievements"]), len(load_catalog()))
+    self.assertTrue(all(not a["unlocked"] for a in empty["achievements"]))
+    self.assertEqual(empty["all_time_bests"], {})
 
 
 if __name__ == "__main__":

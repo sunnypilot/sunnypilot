@@ -10,21 +10,28 @@ from typing import Any
 
 import raylib_nb as rl
 
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.sunnypilot.gamification.pit_board import (
   PB_BLACK,
   PB_MUTED,
   PB_WHITE,
+  draw_deck_counter,
   draw_home_tile,
+  draw_lifetime_stats_board,
+  draw_locked_achievement_card,
   draw_pb_board,
   draw_streak_board,
   draw_trip_gauge,
   draw_unlock_poster,
+  format_distance,
 )
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
 from openpilot.system.ui.lib.application import FontWeight, MousePos, gui_app
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets.nav_widget import NavWidget
+from openpilot.system.ui.widgets.scroller import NavScroller
 
 TRIP_SWEEP_S = 0.45
 ASCII_FLIP_S = 0.55
@@ -115,6 +122,9 @@ class MiciPitBoardRecap(NavWidget):
     self._beat_start_t = rl.get_time()
 
   def _render(self, rect: rl.Rectangle):
+    if ui_state.started and not self.is_dismissing:
+      self.dismiss()
+      return
     rl.draw_rectangle_rec(rect, PB_BLACK)
     if not self._beats:
       return
@@ -163,35 +173,75 @@ class MiciPitBoardRecap(NavWidget):
       rl.draw_rectangle_rec(rl.Rectangle(rect.x, rect.y, rect.width * ratio, 3), rl.Color(255, 255, 255, 160))
 
 
-class MiciPitBoardViewer(NavWidget):
-  """Manual offroad Pit Board browser accessible from mici Settings -> pit board."""
+def _build_bests_cards(snap: dict[str, Any]) -> list[tuple[str, Any]]:
+  cards: list[tuple[str, Any]] = []
+  all_time = snap.get("all_time_bests") or {}
+  at_specs = (
+    ("longest_run_m", "PB . LONGEST RUN"),
+    ("clean_run_m", "PB . CLEAN RUN"),
+    ("trip_assisted_m", "PB . TRIP MILES"),
+  )
+  for metric, header in at_specs:
+    entry = all_time.get(metric)
+    if isinstance(entry, dict) and float(entry.get("value", 0.0)) > 0.0:
+      val = float(entry["value"])
+      prev = float(entry.get("prev_value", 0.0))
+      cards.append((
+        "pb",
+        {
+          "header": header,
+          "scope": "ALL TIME",
+          "unit_type": "distance",
+          "value": val,
+          "prev_value": prev,
+          "delta": max(0.0, val - prev),
+        },
+      ))
 
-  def __init__(self, snapshot_store: SnapshotStore):
+  if not cards:
+    last_trip = snap.get("last_trip") or {}
+    for pb in (last_trip.get("personal_bests") or []):
+      cards.append(("pb", pb))
+
+  for mb in (snap.get("model_bests") or []):
+    scope = str(mb.get("scope", "MODEL"))
+    longest = float(mb.get("longest_run_m", 0.0))
+    if longest > 0.0:
+      cards.append((
+        "pb",
+        {
+          "header": "BEST . LONGEST RUN",
+          "scope": scope,
+          "unit_type": "distance",
+          "value": longest,
+          "prev_value": float(mb.get("best_clean_run_m", 0.0)),
+          "delta": max(0.0, longest - float(mb.get("best_clean_run_m", 0.0))),
+        },
+      ))
+    eng = float(mb.get("best_engagement_pct", 0.0))
+    if eng > 0.0:
+      cards.append((
+        "pb",
+        {
+          "header": "BEST . ENGAGEMENT",
+          "scope": scope,
+          "unit_type": "percent",
+          "value": eng,
+          "prev_value": 0.0,
+          "delta": eng,
+        },
+      ))
+
+  return cards
+
+
+class MiciPitBoardDeck(NavWidget):
+  """Full-screen offroad Pit Board card browser (tap right=next, tap left=prev, swipe down=back)."""
+
+  def __init__(self, cards: list[tuple[str, Any]]):
     super().__init__()
-    self._store = snapshot_store
-    self._cards: list[tuple[str, Any]] = []
+    self._cards: list[tuple[str, Any]] = list(cards)
     self._idx: int = 0
-
-  def show_event(self):
-    super().show_event()
-    snap = self._store.get_snapshot(force=True)
-    self._cards = []
-    self._idx = 0
-    if not snap:
-      return
-
-    profile = snap.get("profile", {})
-    self._cards.append(("tile", profile))
-    if profile.get("streak"):
-      self._cards.append(("streak", profile["streak"]))
-    last_trip = snap.get("last_trip")
-    if last_trip and last_trip.get("trip"):
-      self._cards.append(("trip", last_trip["trip"]))
-      for pb in (last_trip.get("personal_bests") or []):
-        self._cards.append(("pb", pb))
-    for ach in snap.get("achievements", []):
-      if ach.get("unlocked"):
-        self._cards.append(("unlock", ach))
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
     if self.is_dismissing or not self._cards:
@@ -203,11 +253,14 @@ class MiciPitBoardViewer(NavWidget):
       self._idx = (self._idx - 1) % len(self._cards)
 
   def _render(self, rect: rl.Rectangle):
+    if ui_state.started and not self.is_dismissing:
+      self.dismiss()
+      return
     rl.draw_rectangle_rec(rect, PB_BLACK)
     if not self._cards:
       font = gui_app.font(FontWeight.BOLD)
       font_m = gui_app.font(FontWeight.MONO)
-      t1 = "NO DRIVES YET"
+      t1 = "PIT BOARD READY"
       m1 = measure_text_cached(font, t1, 44)
       rl.draw_text_ex(font, t1, rl.Vector2(rect.x + (rect.width - m1.x) / 2, rect.y + 76), 44, 0, PB_WHITE)
       t2 = "TAKE A DRIVE TO START"
@@ -221,6 +274,8 @@ class MiciPitBoardViewer(NavWidget):
 
     if kind == "tile":
       draw_home_tile(rect, payload, is_metric, right_label="NEXT")
+    elif kind == "lifetime":
+      draw_lifetime_stats_board(rect, payload, is_metric)
     elif kind == "streak":
       draw_streak_board(rect, payload)
     elif kind == "trip":
@@ -229,3 +284,127 @@ class MiciPitBoardViewer(NavWidget):
       draw_pb_board(rect, payload, is_metric)
     elif kind == "unlock":
       draw_unlock_poster(rect, payload, anim_frame=anim_frame, more_count=0)
+    elif kind == "locked":
+      draw_locked_achievement_card(rect, payload, is_metric)
+
+    draw_deck_counter(rect, self._idx, len(self._cards))
+
+
+class MiciPitBoardMenu(NavScroller):
+  """Native comma four offroad Pit Board hub: stats, badges, personal bests, and recap."""
+
+  def __init__(self, snapshot_store: SnapshotStore):
+    super().__init__()
+    self._store = snapshot_store
+    self._snap: dict[str, Any] = self._store.get_or_empty_snapshot(force=False)
+    self._recap = MiciPitBoardRecap(self._store)
+
+    self._stats_btn = BigButton(tr("stats"), value="0 drives")
+    self._stats_btn.set_click_callback(self._open_stats)
+
+    self._badges_btn = BigButton(tr("badges"), value="0/26 unlocked")
+    self._badges_btn.set_click_callback(self._open_badges)
+
+    self._bests_btn = BigButton(tr("bests"), value="drive to set")
+    self._bests_btn.set_click_callback(self._open_bests)
+
+    self._recap_btn = BigButton(tr("last recap"), value="")
+    self._recap_btn.set_click_callback(self._open_last_recap)
+    self._recap_btn.set_visible(False)
+
+    self._toggle = BigParamControl(
+      tr("post-drive recap"),
+      "DrivingGamification",
+      description=tr("Show an offroad Pit Board recap of your assisted miles, streak, personal bests, and newly unlocked badges after driving."),
+    )
+
+    self._scroller.add_widgets([
+      self._stats_btn,
+      self._badges_btn,
+      self._bests_btn,
+      self._recap_btn,
+      self._toggle,
+    ])
+
+  def _refresh_summary(self):
+    snap = self._store.get_or_empty_snapshot(force=True)
+    self._snap = snap
+    is_metric = ui_state.is_metric
+    profile = snap.get("profile") or {}
+    lifetime = profile.get("lifetime") or {}
+    streak = profile.get("streak") or {}
+    trips = int(lifetime.get("trips", 0))
+    days = int(streak.get("current_days", 0))
+    unlocked = int(profile.get("unlocked_count", 0))
+    total_ach = int(profile.get("total_achievements", 26))
+
+    if trips > 0:
+      dist_val, dist_unit = format_distance(float(lifetime.get("assisted_m", 0.0)), is_metric)
+      self._stats_btn.set_value(f"{dist_val} {dist_unit.lower()} . {days}d")
+    else:
+      self._stats_btn.set_value("0 drives")
+
+    self._badges_btn.set_value(f"{unlocked}/{total_ach} unlocked")
+
+    bests_cards = _build_bests_cards(snap)
+    if bests_cards:
+      n_bests = len(bests_cards)
+      self._bests_btn.set_value(f"{n_bests} {'record' if n_bests == 1 else 'records'}")
+    else:
+      self._bests_btn.set_value("drive to set")
+
+    last_trip = snap.get("last_trip")
+    if last_trip and last_trip.get("trip"):
+      trip = last_trip["trip"]
+      pct = int(trip.get("engagement_pct", 0))
+      td_val, td_unit = format_distance(float(trip.get("assisted_m", 0.0)), is_metric)
+      self._recap_btn.set_value(f"{pct}% . {td_val} {td_unit.lower()}")
+      self._recap_btn.set_visible(True)
+    else:
+      self._recap_btn.set_visible(False)
+
+  def show_event(self):
+    super().show_event()
+    self._refresh_summary()
+    self._toggle.refresh()
+
+  def _open_stats(self):
+    snap = self._store.get_or_empty_snapshot(force=True)
+    profile = snap.get("profile") or {}
+    cards: list[tuple[str, Any]] = [
+      ("tile", profile),
+      ("lifetime", profile),
+      ("streak", profile.get("streak") or {}),
+    ]
+    last_trip = snap.get("last_trip")
+    if last_trip and last_trip.get("trip"):
+      cards.append(("trip", last_trip["trip"]))
+    gui_app.push_widget(MiciPitBoardDeck(cards))
+
+  def _open_badges(self):
+    snap = self._store.get_or_empty_snapshot(force=True)
+    achs = list(snap.get("achievements") or [])
+    unlocked = [a for a in achs if a.get("unlocked")]
+    locked = [a for a in achs if not a.get("unlocked")]
+    locked.sort(
+      key=lambda a: (
+        int(a.get("tier", 0)),
+        -(float(a.get("progress", 0.0)) / max(1.0, float(a.get("target", 1.0)))),
+      )
+    )
+    cards: list[tuple[str, Any]] = [("unlock", a) for a in unlocked] + [("locked", a) for a in locked]
+    gui_app.push_widget(MiciPitBoardDeck(cards))
+
+  def _open_bests(self):
+    snap = self._store.get_or_empty_snapshot(force=True)
+    cards = _build_bests_cards(snap)
+    if not cards:
+      cards = [("lifetime", snap.get("profile") or {})]
+    gui_app.push_widget(MiciPitBoardDeck(cards))
+
+  def _open_last_recap(self):
+    if self._recap.load_latest(auto_play=True):
+      gui_app.push_widget(self._recap)
+
+
+MiciPitBoardViewer = MiciPitBoardMenu
