@@ -14,6 +14,9 @@ from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 if gui_app.sunnypilot_ui():
   from openpilot.selfdrive.ui.sunnypilot.layouts.settings.settings import SettingsLayoutSP as SettingsLayout
   from openpilot.selfdrive.ui.sunnypilot.layouts.home import HomeLayoutSP as HomeLayout
+  from openpilot.selfdrive.ui.sunnypilot.gamification.tici_dashboard import TiciPitBoardModal
+  from openpilot.sunnypilot.gamification.paths import is_gamification_enabled
+  from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
 
 
 class MainState(IntEnum):
@@ -36,6 +39,8 @@ class MainLayout(Widget):
     self._home_layout = HomeLayout()
     self._home_body_layout = BodyLayout()
     self._settings_layout = SettingsLayout()
+    self._gamification_store = SnapshotStore() if gui_app.sunnypilot_ui() else None
+    self._pit_board_modal = TiciPitBoardModal(self._gamification_store) if self._gamification_store is not None else None
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
       MainState.SETTINGS: self._settings_layout,
@@ -82,7 +87,25 @@ class MainLayout(Widget):
     if ui_state.started != self._prev_onroad:
       self._prev_onroad = ui_state.started
 
+      if ui_state.started and self._pit_board_modal is not None and gui_app.widget_in_stack(self._pit_board_modal):
+        gui_app.pop_widgets_to(self, instant=True)
+
       self._set_mode_for_state()
+
+    # Offroad-only 2x2 Pit Board mosaic when a newly completed drive arrives
+    if (
+      self._gamification_store is not None
+      and self._pit_board_modal is not None
+      and not ui_state.started
+      and self._current_mode == MainState.HOME
+      and not gui_app.widget_in_stack(self._onboarding_window)
+      and not gui_app.widget_in_stack(self._pit_board_modal)
+      and is_gamification_enabled(ui_state.params)
+      and self._gamification_store.has_unseen_trip()
+    ):
+      self._gamification_store.mark_trip_seen()
+      if self._pit_board_modal.load_latest():
+        gui_app.push_widget(self._pit_board_modal)
 
   def _set_mode_for_state(self):
     # Don't go onroad if body, home is onroad
