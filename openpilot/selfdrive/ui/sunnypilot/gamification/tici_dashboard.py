@@ -17,6 +17,7 @@ from openpilot.selfdrive.ui.sunnypilot.gamification.pit_board import (
   PB_MUTED,
   PB_WHITE,
   draw_home_tile,
+  draw_lifetime_stats_board,
   draw_locked_achievement_card,
   draw_pb_board,
   draw_streak_board,
@@ -181,6 +182,8 @@ class _PitBoardRowWidget(Widget):
       draw_streak_board(rect, payload)
     elif kind == "tile":
       draw_home_tile(rect, payload, is_metric, right_label="LOCAL")
+    elif kind == "lifetime":
+      draw_lifetime_stats_board(rect, payload, is_metric)
     elif kind == "trip":
       draw_trip_gauge(rect, int(payload.get("engagement_pct", 0)), float(payload.get("assisted_m", 0.0)), is_metric)
     elif kind == "pb":
@@ -216,49 +219,63 @@ class TiciPitBoardPanel(Widget):
     self._scroller.show_event()
 
   def _rebuild_if_needed(self, force: bool = False):
-    snap = self._store.get_snapshot(force=force)
-    updated_at = int(snap.get("updated_at_epoch", 0)) if snap else -2
+    snap = self._store.get_or_empty_snapshot(force=force)
+    updated_at = int(snap.get("updated_at_epoch", 0))
     if not force and updated_at == self._built_updated_at:
       return
     self._built_updated_at = updated_at
 
     rows: list[Widget] = []
-    if snap:
-      profile = snap.get("profile") or {}
-      streak = profile.get("streak") or {}
-      rows.append(_PitBoardRowWidget(("streak", streak), ("tile", profile), row_height=340))
+    profile = snap.get("profile") or {}
+    streak = profile.get("streak") or {}
+    rows.append(_PitBoardRowWidget(("streak", streak), ("lifetime", profile), row_height=340))
 
-      last_trip = snap.get("last_trip")
-      if last_trip and last_trip.get("trip"):
-        pbs = last_trip.get("personal_bests") or []
-        right = ("pb", pbs[0]) if pbs else None
-        rows.append(_PitBoardRowWidget(("trip", last_trip["trip"]), right, row_height=340))
+    last_trip = snap.get("last_trip")
+    all_time = snap.get("all_time_bests") or {}
+    pb_cards: list[dict[str, Any]] = []
+    if last_trip and (last_trip.get("personal_bests") or []):
+      pb_cards.extend(last_trip["personal_bests"])
+    else:
+      for metric, header in (("longest_run_m", "PB . LONGEST RUN"), ("clean_run_m", "PB . CLEAN RUN")):
+        entry = all_time.get(metric)
+        if isinstance(entry, dict) and float(entry.get("value", 0.0)) > 0.0:
+          val = float(entry["value"])
+          prev = float(entry.get("prev_value", 0.0))
+          pb_cards.append({
+            "header": header,
+            "scope": "ALL TIME",
+            "unit_type": "distance",
+            "value": val,
+            "prev_value": prev,
+            "delta": max(0.0, val - prev),
+          })
 
-      # Trophy Wall: unlocked first (vivid Pit Board ASCII), then locked sorted by tier & progress
-      achs = list(snap.get("achievements") or [])
-      unlocked = [a for a in achs if a.get("unlocked")]
-      locked = [a for a in achs if not a.get("unlocked")]
-      locked.sort(key=lambda a: (int(a.get("tier", 0)), -float(a.get("progress", 0.0))))
+    if last_trip and last_trip.get("trip"):
+      right = ("pb", pb_cards[0]) if pb_cards else ("tile", profile)
+      rows.append(_PitBoardRowWidget(("trip", last_trip["trip"]), right, row_height=340))
+    elif pb_cards:
+      right = ("pb", pb_cards[1]) if len(pb_cards) > 1 else ("tile", profile)
+      rows.append(_PitBoardRowWidget(("pb", pb_cards[0]), right, row_height=340))
 
-      ordered_cards: list[tuple[str, Any]] = [("unlock", a) for a in unlocked] + [("locked", a) for a in locked]
-      for i in range(0, len(ordered_cards), 2):
-        left_c = ordered_cards[i]
-        right_c = ordered_cards[i + 1] if i + 1 < len(ordered_cards) else None
-        rows.append(_PitBoardRowWidget(left_c, right_c, row_height=310))
+    # Trophy Wall: unlocked first (vivid Pit Board ASCII), then locked sorted by tier & progress
+    achs = list(snap.get("achievements") or [])
+    unlocked = [a for a in achs if a.get("unlocked")]
+    locked = [a for a in achs if not a.get("unlocked")]
+    locked.sort(
+      key=lambda a: (
+        int(a.get("tier", 0)),
+        -(float(a.get("progress", 0.0)) / max(1.0, float(a.get("target", 1.0)))),
+      )
+    )
+
+    ordered_cards: list[tuple[str, Any]] = [("unlock", a) for a in unlocked] + [("locked", a) for a in locked]
+    for i in range(0, len(ordered_cards), 2):
+      left_c = ordered_cards[i]
+      right_c = ordered_cards[i + 1] if i + 1 < len(ordered_cards) else None
+      rows.append(_PitBoardRowWidget(left_c, right_c, row_height=310))
 
     self._scroller = Scroller(rows, line_separator=False, spacing=24)
 
   def _render(self, rect: rl.Rectangle):
     self._rebuild_if_needed(force=False)
-    if self._built_updated_at == -2:
-      font = gui_app.font(FontWeight.BOLD)
-      font_m = gui_app.font(FontWeight.MONO)
-      t1 = "PIT BOARD READY"
-      m1 = measure_text_cached(font, t1, 72)
-      rl.draw_text_ex(font, t1, rl.Vector2(rect.x + (rect.width - m1.x) / 2, rect.y + rect.height * 0.36), 72, 0, PB_WHITE)
-      t2 = "COMPLETE A DRIVE TO UNLOCK YOUR FIRST ACHIEVEMENTS"
-      m2 = measure_text_cached(font_m, t2, 28)
-      rl.draw_text_ex(font_m, t2, rl.Vector2(rect.x + (rect.width - m2.x) / 2, rect.y + rect.height * 0.50), 28, 0, PB_MUTED)
-      return
-
     self._scroller.render(rect)

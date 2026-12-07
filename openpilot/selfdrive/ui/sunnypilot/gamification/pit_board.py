@@ -397,3 +397,74 @@ def draw_home_tile(rect: rl.Rectangle, profile: dict[str, Any], is_metric: bool,
   rl.draw_rectangle_rec(rl.Rectangle(rx, rect.y, right_w, rect.height), PB_EMERALD)
   _draw_text_fitted(font_bold, right_label, rx + right_w / 2.0, rect.y + 84 * s, right_w - 12 * s, 26 * s, PB_BLACK, align="center")
   _draw_text_fitted(font_bold, "->", rx + right_w / 2.0, rect.y + 128 * s, right_w - 12 * s, 32 * s, PB_BLACK, align="center")
+
+
+def draw_lifetime_stats_board(rect: rl.Rectangle, profile: dict[str, Any], is_metric: bool) -> None:
+  """2x2 Pit Board telemetry grid of car-agnostic lifetime driving stats."""
+  s = rect.height / 240.0
+  rl.draw_rectangle_rec(rect, PB_BLACK)
+
+  font_bold = gui_app.font(FontWeight.BOLD)
+  font_mono = gui_app.font(FontWeight.MONO)
+
+  lifetime = profile.get("lifetime") or {}
+  streak = profile.get("streak") or {}
+  total_m = float(lifetime.get("total_m", 0.0))
+  assisted_m = float(lifetime.get("assisted_m", 0.0))
+  overall_pct = int(round((assisted_m / total_m) * 100.0)) if total_m > 1.0 else 0
+  trips = int(lifetime.get("trips", 0))
+  clean_trips = int(lifetime.get("clean_trips", 0))
+  max_run_m = float(lifetime.get("max_smooth_run_m", 0.0))
+  longest_days = int(streak.get("longest_days", 0))
+  current_days = int(streak.get("current_days", 0))
+  unlocked = int(profile.get("unlocked_count", 0))
+  total_ach = int(profile.get("total_achievements", 26))
+
+  dist_val, dist_unit = format_distance(assisted_m, is_metric)
+  run_val, run_unit = format_distance(max_run_m, is_metric)
+
+  # Top header strip
+  hdr_h = 34 * s
+  _draw_text_fitted(font_mono, "LIFETIME . PIT BOARD", rect.x + 16 * s, rect.y + 10 * s, rect.width * 0.58, 16 * s, PB_MUTED, align="left")
+  _draw_text_fitted(font_mono, f"{unlocked:02d}/{total_ach:02d} BADGES", rect.x + rect.width - 16 * s, rect.y + 10 * s, rect.width * 0.36, 16 * s, PB_WHITE, align="right")
+  rl.draw_line_ex(
+    rl.Vector2(rect.x + 14 * s, rect.y + hdr_h),
+    rl.Vector2(rect.x + rect.width - 14 * s, rect.y + hdr_h),
+    max(1.0, 1.5 * s),
+    PB_WHITE_LINE,
+  )
+
+  # 2x2 grid hairlines
+  grid_top = rect.y + hdr_h + 6 * s
+  grid_h = rect.height - hdr_h - 14 * s
+  mid_x = rect.x + rect.width / 2.0
+  mid_y = grid_top + grid_h / 2.0
+  rl.draw_line_ex(rl.Vector2(mid_x, grid_top + 6 * s), rl.Vector2(mid_x, rect.y + rect.height - 10 * s), max(1.0, 1.5 * s), PB_WHITE_LINE)
+  rl.draw_line_ex(rl.Vector2(rect.x + 14 * s, mid_y), rl.Vector2(rect.x + rect.width - 14 * s, mid_y), max(1.0, 1.5 * s), PB_WHITE_LINE)
+
+  cell_w = rect.width / 2.0 - 28 * s
+
+  def _cell(cx: float, cy: float, label: str, val: str, sub: str, val_col: rl.Color) -> None:
+    _draw_text_fitted(font_mono, label, cx, cy + 4 * s, cell_w, 13 * s, PB_MUTED, align="left")
+    _draw_text_fitted(font_bold, val, cx, cy + 20 * s, cell_w, 40 * s, val_col, align="left")
+    _draw_text_fitted(font_mono, sub, cx, cy + 68 * s, cell_w, 14 * s, PB_MUTED, align="left")
+
+  _cell(rect.x + 16 * s, grid_top + 2 * s, "ASSISTED", f"{dist_val} {dist_unit}", f"{overall_pct}% OVERALL", PB_EMERALD)
+  _cell(mid_x + 14 * s, grid_top + 2 * s, "DRIVES", f"{trips}", f"{clean_trips} CLEAN 0-NAG", PB_WHITE)
+  _cell(rect.x + 16 * s, mid_y + 4 * s, "LONGEST RUN", f"{run_val} {run_unit}", "CONTINUOUS SMOOTH", PB_CYAN)
+  _cell(mid_x + 14 * s, mid_y + 4 * s, "BEST STREAK", f"{longest_days}D", f"NOW {current_days}D", PB_ORANGE)
+
+
+def draw_deck_counter(rect: rl.Rectangle, idx: int, total: int) -> None:
+  """Compact monospace page counter pill at bottom-right for mici Pit Board decks."""
+  if total <= 1:
+    return
+  s = rect.height / 240.0
+  font_mono = gui_app.font(FontWeight.MONO)
+  txt = f"{idx + 1:02d}/{total:02d}"
+  pill_w = 72 * s
+  pill_h = 26 * s
+  pill = rl.Rectangle(rect.x + rect.width - pill_w - 12 * s, rect.y + rect.height - pill_h - 10 * s, pill_w, pill_h)
+  rl.draw_rectangle_rounded(pill, 0.3, 4, rl.Color(0, 0, 0, 195))
+  rl.draw_rectangle_lines_ex(pill, max(1.0, 1.5 * s), rl.Color(255, 255, 255, 72))
+  _draw_text_fitted(font_mono, txt, pill.x + pill_w / 2.0, pill.y + 5 * s, pill_w - 10 * s, 15 * s, PB_WHITE, align="center")

@@ -12,7 +12,67 @@ import time
 from pathlib import Path
 from typing import Any
 
+from openpilot.sunnypilot.gamification.models import SCHEMA_VERSION
 from openpilot.sunnypilot.gamification.paths import seen_trip_path, ui_snapshot_path
+from openpilot.sunnypilot.gamification.rules import load_catalog
+
+
+def build_empty_snapshot() -> dict[str, Any]:
+  """Build a zero-state Pit Board snapshot directly from the static catalog."""
+  catalog = load_catalog()
+  achievements_list = [
+    {
+      "id": entry["id"],
+      "title": entry["title"],
+      "lines": entry["lines"],
+      "category": entry["category"],
+      "tier": entry["tier"],
+      "priority": entry["priority"],
+      "color": entry["color"],
+      "description": entry["description"],
+      "frames": entry["frames"],
+      "unlocked": False,
+      "unlocked_date": None,
+      "progress": 0.0,
+      "target": float(entry["rule"].get("threshold", 1.0)),
+      "index": idx + 1,
+      "total_catalog": len(catalog),
+    }
+    for idx, entry in enumerate(catalog)
+  ]
+  return {
+    "schema_version": SCHEMA_VERSION,
+    "updated_at_epoch": 0,
+    "last_trip": None,
+    "profile": {
+      "streak": {
+        "current_days": 0,
+        "longest_days": 0,
+        "grace_used_this_week": 0,
+        "grace_days_left": 2,
+        "is_new_best": False,
+        "blocks": ["open"] * 7,
+      },
+      "lifetime": {
+        "trips": 0,
+        "total_m": 0.0,
+        "assisted_m": 0.0,
+        "duration_s": 0.0,
+        "mads_only_m": 0.0,
+        "mads_only_s": 0.0,
+        "clean_trips": 0,
+        "clean_m": 0.0,
+        "max_smooth_run_m": 0.0,
+      },
+      "unlocked_count": 0,
+      "total_achievements": len(catalog),
+      "unsynced_trips": 0,
+    },
+    "all_time_bests": {},
+    "model_bests": [],
+    "achievements": achievements_list,
+    "recent_trips": [],
+  }
 
 
 class SnapshotStore:
@@ -26,6 +86,7 @@ class SnapshotStore:
     self._last_poll_t: float = 0.0
     self._last_mtime: float = -1.0
     self._cached: dict[str, Any] | None = None
+    self._empty_cache: dict[str, Any] | None = None
     self._seen_trip_id: str | None = self._read_seen_trip_id()
 
   def _read_seen_trip_id(self) -> str | None:
@@ -57,6 +118,14 @@ class SnapshotStore:
       except Exception:
         return self._cached
     return self._cached
+
+  def get_or_empty_snapshot(self, force: bool = False) -> dict[str, Any]:
+    snap = self.get_snapshot(force=force)
+    if snap is not None:
+      return snap
+    if self._empty_cache is None:
+      self._empty_cache = build_empty_snapshot()
+    return self._empty_cache
 
   def latest_trip_id(self) -> str | None:
     snap = self.get_snapshot()

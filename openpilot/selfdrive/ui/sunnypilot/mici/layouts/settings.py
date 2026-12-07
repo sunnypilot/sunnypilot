@@ -9,7 +9,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsBigBut
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
-from openpilot.selfdrive.ui.sunnypilot.gamification.mici_recap import MiciPitBoardViewer
+from openpilot.selfdrive.ui.sunnypilot.gamification.mici_recap import MiciPitBoardMenu
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
 from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
@@ -52,9 +52,10 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
 
-    pit_board_panel = MiciPitBoardViewer(SnapshotStore())
+    pit_board_panel = MiciPitBoardMenu(SnapshotStore())
     pit_board_btn = SettingsBigButton(tr("pit board"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_trips.png", ICON_SIZE, ICON_SIZE))
     pit_board_btn.set_click_callback(lambda: gui_app.push_widget(pit_board_panel))
+    pit_board_btn.set_visible(lambda: not ui_state.started)
 
     # onroad: enable button sits at the front (left of toggles)
     self._enable_offroad_btn_onroad = BigCircleButton(self.icon_offroad_enable, red=True)
