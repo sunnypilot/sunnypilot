@@ -572,12 +572,12 @@ def draw_badge_card(
   title = _format_badge_title(str(ach.get("title", "Badge")))
   title_col = PB_WHITE if unlocked else PB_SOFT_WHITE
   title_max_w = rw - (46 * s if more_count > 0 else 0.0)
-  _draw_text_fitted(font_bold, title, rx, rect.y + 20 * s, title_max_w, 28 * s, title_col, align="left", max_h=38 * s)
+  _draw_text_fitted(font_bold, title, rx, rect.y + 16 * s, title_max_w, 28 * s, title_col, align="left", max_h=36 * s)
   if more_count > 0:
-    _draw_text_fitted(font_mono, f"+{more_count}", rx + rw, rect.y + 24 * s, 42 * s, 18 * s, accent, align="right")
+    _draw_text_fitted(font_mono, f"+{more_count}", rx + rw, rect.y + 20 * s, 42 * s, 18 * s, accent, align="right")
 
   desc = str(ach.get("description", ""))
-  _draw_text_wrapped(font_reg, desc, rx, rect.y + 62 * s, rw, 18 * s, PB_MUTED, max_lines=2, line_gap=3 * s)
+  _draw_text_wrapped(font_reg, desc, rx, rect.y + 54 * s, rw, 17 * s, PB_MUTED, max_lines=2, line_gap=2 * s)
 
   # Bottom status row
   prog = float(ach.get("progress", 0.0))
@@ -599,12 +599,10 @@ def draw_badge_card(
       _draw_text_fitted(font_reg, date_txt, rx + rw, pill_y + (pill_h - tag_m.y) / 2.0, rw - pill_w - 8 * s, 16 * s, PB_MUTED, align="right")
   else:
     pct_txt = f"{int(round(ratio * 100))}%"
-    row_y = rect.y + rect.height - 46 * s
-    sub_size = max(12, int(round(18 * s)))
-    sub_m = measure_text_cached(font_reg, "complete", sub_size)
-    pct_m = _draw_text_fitted(font_bold, pct_txt, rx, row_y, rw - sub_m.x - 10 * s, 28 * s, accent, align="left", max_h=34 * s)
-    sub_y = row_y + (pct_m.y - sub_m.y) * 0.78
-    _draw_text_fitted(font_reg, "complete", rx + pct_m.x + 8 * s, sub_y, rw - pct_m.x - 10 * s, sub_size, PB_MUTED, align="left")
+    _draw_text_fitted(
+      font_bold, pct_txt, rx, rect.y + rect.height - 74 * s,
+      rw, 58 * s, accent, align="left", max_h=62 * s,
+    )
 
 
 def draw_unlock_poster(
