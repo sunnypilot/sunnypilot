@@ -95,3 +95,11 @@ class Paths:
       return str(Path(Paths.comma_home()) / "media" / "0" / "osm")
     else:
       return "/data/media/0/osm"
+
+  @staticmethod
+  def gamification_root() -> str:
+    if env_root := os.environ.get("GAMIFICATION_ROOT"):
+      return env_root
+    if PC:
+      return str(Path(Paths.comma_home()) / "gamification")
+    return "/data/sunnypilot/gamification"

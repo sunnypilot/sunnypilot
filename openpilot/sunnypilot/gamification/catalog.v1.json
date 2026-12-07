@@ -1,0 +1,395 @@
+{
+  "schema_version": 1,
+  "achievements": [
+    {
+      "id": "first_ride",
+      "title": "FIRST RIDE",
+      "lines": ["FIRST", "RIDE"],
+      "category": "exploration",
+      "tier": 0,
+      "priority": 100,
+      "color": "#ffffff",
+      "rule": { "type": "trip_assisted_m", "threshold": 1609.344 },
+      "description": "Complete your first assisted drive (1+ mi).",
+      "frames": [
+        ["  ____  ", " /|  |\\ ", "|_[==]_|", "  O  O  "],
+        ["  ____  ", " /|  |\\ ", "|_[==]_|", "  o  o  "]
+      ]
+    },
+    {
+      "id": "clean_start",
+      "title": "ZERO NAGS",
+      "lines": ["ZERO", "NAGS"],
+      "category": "supervision",
+      "tier": 0,
+      "priority": 95,
+      "color": "#10b981",
+      "rule": { "type": "trip_clean_m", "threshold": 1609.344 },
+      "description": "Finish an assisted drive with 0 DM nags.",
+      "frames": [
+        ["+------+", "| #==# |", "|  __  |", "+------+"],
+        ["+------+", "| ==== |", "|  \\/  |", "+------+"]
+      ]
+    },
+    {
+      "id": "mads_hello",
+      "title": "MADS ON",
+      "lines": ["MADS", "ON"],
+      "category": "lateral",
+      "tier": 0,
+      "priority": 90,
+      "color": "#38bdf8",
+      "rule": { "type": "trip_mads_m", "threshold": 1609.344 },
+      "description": "Drive 1+ mi with MADS lateral active.",
+      "frames": [
+        ["|  :  |", "| [A] |", "|  :  |", "|     |"],
+        ["|     |", "| [A] |", "|  :  |", "|  :  |"]
+      ]
+    },
+    {
+      "id": "ten_miles",
+      "title": "10 MILES",
+      "lines": ["10", "MILES"],
+      "category": "milestone",
+      "tier": 0,
+      "priority": 85,
+      "color": "#facc15",
+      "rule": { "type": "total_assisted_m", "threshold": 16093.44 },
+      "description": "Reach 10 cumulative assisted miles.",
+      "frames": [
+        ["  *  +  ", " [ 10 ] ", "  +  *  ", " ====== "],
+        ["  +  *  ", " [ 10 ] ", "  *  +  ", " ====== "]
+      ]
+    },
+    {
+      "id": "streak_3",
+      "title": "3 DAY RUN",
+      "lines": ["3 DAY", "RUN"],
+      "category": "consistency",
+      "tier": 1,
+      "priority": 80,
+      "color": "#ff6a00",
+      "rule": { "type": "streak_days", "threshold": 3 },
+      "description": "Hit a 3-day assisted driving streak.",
+      "frames": [
+        ["   /\\   ", "  (##)  ", " /####\\ ", "  ====  "],
+        ["    /\\  ", "  (##)  ", " /#**#\\ ", "  ====  "]
+      ]
+    },
+    {
+      "id": "night_owl",
+      "title": "NIGHT OWL",
+      "lines": ["NIGHT", "OWL"],
+      "category": "exploration",
+      "tier": 1,
+      "priority": 78,
+      "color": "#ffffff",
+      "rule": { "type": "trip_time_bucket_m", "bucket": "night", "threshold": 4828.032 },
+      "description": "Drive 3+ assisted miles after dark.",
+      "frames": [
+        ["  ,_,  ", " (O,O) ", " (   ) ", " -\"-\"- "],
+        ["  ,_,  ", " (-,-) ", " (   ) ", " -\"-\"- "]
+      ]
+    },
+    {
+      "id": "dawn_run",
+      "title": "DAWN RUN",
+      "lines": ["DAWN", "RUN"],
+      "category": "exploration",
+      "tier": 1,
+      "priority": 76,
+      "color": "#ffffff",
+      "rule": { "type": "trip_time_bucket_m", "bucket": "dawn", "threshold": 4828.032 },
+      "description": "Drive 3+ assisted miles early in the morning.",
+      "frames": [
+        ["  \\ | / ", "  - O - ", " ~~~~~~ ", "========"],
+        ["  | / \\ ", "  - o - ", " ~~~~~~ ", "========"]
+      ]
+    },
+    {
+      "id": "clean_5",
+      "title": "CLEAN FIVE",
+      "lines": ["CLEAN", "FIVE"],
+      "category": "supervision",
+      "tier": 1,
+      "priority": 74,
+      "color": "#10b981",
+      "rule": { "type": "total_clean_trips", "threshold": 5 },
+      "description": "Complete 5 drives with zero DM nags.",
+      "frames": [
+        ["+------+", "| [5X] |", "| 0NAG |", "+------+"],
+        ["+------+", "| *5X* |", "| 0NAG |", "+------+"]
+      ]
+    },
+    {
+      "id": "miles_50",
+      "title": "50 MILES",
+      "lines": ["50", "MILES"],
+      "category": "milestone",
+      "tier": 1,
+      "priority": 72,
+      "color": "#facc15",
+      "rule": { "type": "total_assisted_m", "threshold": 80467.2 },
+      "description": "Reach 50 cumulative assisted miles.",
+      "frames": [
+        ["|#.#.#  ", "|.#.#.  ", "|#.#.#  ", "|       "],
+        ["|.#.#.  ", "|#.#.#  ", "|.#.#.  ", "|       "]
+      ]
+    },
+    {
+      "id": "trip_20",
+      "title": "20 MI TRIP",
+      "lines": ["20 MI", "TRIP"],
+      "category": "milestone",
+      "tier": 1,
+      "priority": 70,
+      "color": "#facc15",
+      "rule": { "type": "trip_assisted_m", "threshold": 32186.88 },
+      "description": "Drive 20+ assisted miles in a single trip.",
+      "frames": [
+        ["  /  \\  ", " / || \\ ", "/  ||  \\", "========"],
+        ["  /  \\  ", " /    \\ ", "/  ||  \\", "========"]
+      ]
+    },
+    {
+      "id": "model_swap",
+      "title": "MODEL SWAP",
+      "lines": ["MODEL", "SWAP"],
+      "category": "models",
+      "tier": 1,
+      "priority": 68,
+      "color": "#38bdf8",
+      "rule": { "type": "distinct_models", "threshold": 2, "min_model_m": 8046.72 },
+      "description": "Drive 5+ assisted miles on 2 different models.",
+      "frames": [
+        [" [M1]-> ", "        ", " <-[M2] ", " ====== "],
+        [" ->[M1] ", "        ", " [M2]<- ", " ====== "]
+      ]
+    },
+    {
+      "id": "mads_1h",
+      "title": "MADS 1 HR",
+      "lines": ["MADS", "1 HR"],
+      "category": "lateral",
+      "tier": 1,
+      "priority": 66,
+      "color": "#38bdf8",
+      "rule": { "type": "total_mads_s", "threshold": 3600 },
+      "description": "Log 1 cumulative hour of MADS lateral driving.",
+      "frames": [
+        ["|  :  |", "| (O) |", "|  :  |", "| 1HR |"],
+        ["|     |", "| (O) |", "|  :  |", "| 1HR |"]
+      ]
+    },
+    {
+      "id": "streak_7",
+      "title": "7 DAY RUN",
+      "lines": ["7 DAY", "RUN"],
+      "category": "consistency",
+      "tier": 2,
+      "priority": 64,
+      "color": "#ff6a00",
+      "rule": { "type": "streak_days", "threshold": 7 },
+      "description": "Hit a full 7-day assisted driving streak.",
+      "frames": [
+        [" [#####]", "  7 DAY ", "  /###\\ ", " ======= "],
+        [" [*****]", "  7 DAY ", "  \\###/ ", " ======= "]
+      ]
+    },
+    {
+      "id": "miles_100",
+      "title": "100 MILES",
+      "lines": ["100", "MILES"],
+      "category": "milestone",
+      "tier": 2,
+      "priority": 62,
+      "color": "#facc15",
+      "rule": { "type": "total_assisted_m", "threshold": 160934.4 },
+      "description": "Reach 100 cumulative assisted miles.",
+      "frames": [
+        ["*  +  * ", "[ 100 ] ", "+  *  + ", "========"],
+        ["+  *  + ", "[ 100 ] ", "*  +  * ", "========"]
+      ]
+    },
+    {
+      "id": "smooth_25",
+      "title": "SMOOTH 25",
+      "lines": ["SMOOTH", "25 MI"],
+      "category": "models",
+      "tier": 2,
+      "priority": 60,
+      "color": "#38bdf8",
+      "rule": { "type": "max_smooth_run_m", "threshold": 40233.6 },
+      "description": "Hit a 25-mile smooth uninterrupted model run.",
+      "frames": [
+        ["  ~~~~  ", " ~~~~~> ", "  25MI  ", "========"],
+        [" ~~~~   ", "  ~~~~~>", "  25MI  ", "========"]
+      ]
+    },
+    {
+      "id": "clean_250",
+      "title": "CLEAN 250",
+      "lines": ["CLEAN", "250 MI"],
+      "category": "supervision",
+      "tier": 2,
+      "priority": 58,
+      "color": "#10b981",
+      "rule": { "type": "total_clean_m", "threshold": 402336.0 },
+      "description": "Drive 250 assisted miles across zero-nag trips.",
+      "frames": [
+        ["+------+", "| #==# |", "| 250M |", "+------+"],
+        ["+------+", "| *==* |", "| 250M |", "+------+"]
+      ]
+    },
+    {
+      "id": "mads_10h",
+      "title": "MADS 10H",
+      "lines": ["MADS", "10 HRS"],
+      "category": "lateral",
+      "tier": 2,
+      "priority": 56,
+      "color": "#38bdf8",
+      "rule": { "type": "total_mads_s", "threshold": 36000 },
+      "description": "Log 10 cumulative hours of MADS lateral driving.",
+      "frames": [
+        ["|  :  |", "| [A] |", "|  :  |", "| 10H |"],
+        ["|     |", "| [A] |", "|  :  |", "| 10H |"]
+      ]
+    },
+    {
+      "id": "test_pilot",
+      "title": "TEST PILOT",
+      "lines": ["TEST", "PILOT"],
+      "category": "models",
+      "tier": 2,
+      "priority": 54,
+      "color": "#38bdf8",
+      "rule": { "type": "distinct_models", "threshold": 4, "min_model_m": 16093.44 },
+      "description": "Drive 10+ assisted miles on 4 distinct models.",
+      "frames": [
+        ["   /\\   ", " ==[]== ", "  /  \\  ", "  4MOD  "],
+        ["   /\\   ", " =*[]*= ", "  /  \\  ", "  4MOD  "]
+      ]
+    },
+    {
+      "id": "trip_100",
+      "title": "CENTURY",
+      "lines": ["100 MI", "TRIP"],
+      "category": "milestone",
+      "tier": 2,
+      "priority": 52,
+      "color": "#facc15",
+      "rule": { "type": "trip_assisted_m", "threshold": 160934.4 },
+      "description": "Drive 100+ assisted miles in one trip.",
+      "frames": [
+        ["   /\\   ", "  /  \\ *", " / /\\ \\ ", "/_/  \\_\\"],
+        ["   /\\ * ", "  /  \\  ", " / /\\ \\ ", "/_/  \\_\\"]
+      ]
+    },
+    {
+      "id": "all_hours",
+      "title": "ALL HOURS",
+      "lines": ["ALL", "HOURS"],
+      "category": "exploration",
+      "tier": 2,
+      "priority": 50,
+      "color": "#ffffff",
+      "rule": { "type": "all_time_buckets", "threshold": 4 },
+      "description": "Drive assisted across dawn, day, evening, and night.",
+      "frames": [
+        [" [24H]  ", " * O )  ", "  ---   ", "========"],
+        [" [24H]  ", " ) * O  ", "  ---   ", "========"]
+      ]
+    },
+    {
+      "id": "streak_30",
+      "title": "30 DAYS",
+      "lines": ["30", "DAYS"],
+      "category": "consistency",
+      "tier": 3,
+      "priority": 48,
+      "color": "#ff6a00",
+      "rule": { "type": "streak_days", "threshold": 30 },
+      "description": "Maintain a 30-day assisted streak.",
+      "frames": [
+        ["   /\\   ", "  /##\\  ", " (#**#) ", "  ====  "],
+        ["    /\\  ", "  /#*\\  ", " (*##*) ", "  ====  "]
+      ]
+    },
+    {
+      "id": "smooth_50",
+      "title": "SMOOTH 50",
+      "lines": ["SMOOTH", "50 MI"],
+      "category": "models",
+      "tier": 3,
+      "priority": 46,
+      "color": "#38bdf8",
+      "rule": { "type": "max_smooth_run_m", "threshold": 80467.2 },
+      "description": "Hit a 50-mile smooth uninterrupted model run.",
+      "frames": [
+        [" =====> ", "  50MI  ", " =====> ", "  PURE  "],
+        ["  =====>", "  50MI  ", "  =====>", "  PURE  "]
+      ]
+    },
+    {
+      "id": "miles_1000",
+      "title": "1,000 MI",
+      "lines": ["1,000", "MILES"],
+      "category": "milestone",
+      "tier": 3,
+      "priority": 44,
+      "color": "#facc15",
+      "rule": { "type": "total_assisted_m", "threshold": 1609344.0 },
+      "description": "Reach 1,000 cumulative assisted miles.",
+      "frames": [
+        ["|#.#.#  ", "|.#.#.  ", "|#.#.#  ", "|  1K   "],
+        ["|.#.#.  ", "|#.#.#  ", "|.#.#.  ", "|  1K   "]
+      ]
+    },
+    {
+      "id": "clean_1000",
+      "title": "CLEAN 1K",
+      "lines": ["CLEAN", "1,000"],
+      "category": "supervision",
+      "tier": 3,
+      "priority": 42,
+      "color": "#10b981",
+      "rule": { "type": "total_clean_m", "threshold": 1609344.0 },
+      "description": "Drive 1,000 assisted miles across zero-nag trips.",
+      "frames": [
+        ["+------+", "| 0NAG |", "|  1K  |", "+------+"],
+        ["+------+", "| *0N* |", "|  1K  |", "+------+"]
+      ]
+    },
+    {
+      "id": "streak_100",
+      "title": "100 DAYS",
+      "lines": ["100", "DAYS"],
+      "category": "consistency",
+      "tier": 3,
+      "priority": 40,
+      "color": "#ff6a00",
+      "rule": { "type": "streak_days", "threshold": 100 },
+      "description": "Maintain a 100-day assisted driving streak.",
+      "frames": [
+        ["  /##\\  ", " (100D) ", " /####\\ ", "========"],
+        ["  /**\\  ", " (100D) ", " \\####/ ", "========"]
+      ]
+    },
+    {
+      "id": "miles_5000",
+      "title": "5,000 MI",
+      "lines": ["5,000", "MILES"],
+      "category": "milestone",
+      "tier": 3,
+      "priority": 38,
+      "color": "#facc15",
+      "rule": { "type": "total_assisted_m", "threshold": 8046720.0 },
+      "description": "Reach 5,000 cumulative assisted miles.",
+      "frames": [
+        [" * 5K * ", "|#.#.#  ", "|.#.#.  ", "|======="],
+        [" + 5K + ", "|.#.#.  ", "|#.#.#  ", "|======="]
+      ]
+    }
+  ]
+}

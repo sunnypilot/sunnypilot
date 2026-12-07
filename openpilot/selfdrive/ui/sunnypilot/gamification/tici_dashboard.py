@@ -1,0 +1,264 @@
+"""
+Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
+
+This file is part of sunnypilot and is licensed under the MIT License.
+See the LICENSE.md file in the root directory for more details.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import raylib_nb as rl
+
+from openpilot.selfdrive.ui.sunnypilot.gamification.pit_board import (
+  PB_BLACK,
+  PB_DARK_BORDER,
+  PB_DARK_CARD,
+  PB_MUTED,
+  PB_WHITE,
+  draw_home_tile,
+  draw_locked_achievement_card,
+  draw_pb_board,
+  draw_streak_board,
+  draw_trip_gauge,
+  draw_unlock_poster,
+)
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
+from openpilot.system.ui.lib.application import FontWeight, MousePos, gui_app
+from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+TRIP_SWEEP_S = 0.55
+ASCII_FLIP_S = 0.55
+
+
+class TiciPitBoardModal(Widget):
+  """Comma 3X (2160x1080) offroad post-drive 2x2 Pit Board Mosaic overlay."""
+
+  def __init__(self, snapshot_store: SnapshotStore):
+    super().__init__()
+    self._store = snapshot_store
+    self._snapshot: dict[str, Any] | None = None
+    self._show_t: float = 0.0
+    self._unlock_idx: int = 0
+    self._close_rect = rl.Rectangle(0, 0, 0, 0)
+    self._unlock_rect = rl.Rectangle(0, 0, 0, 0)
+
+  @property
+  def covers_screen(self) -> bool:
+    return True
+
+  def load_latest(self) -> bool:
+    snap = self._store.get_snapshot(force=True)
+    if not snap or not snap.get("last_trip"):
+      return False
+    self._snapshot = snap
+    self._unlock_idx = 0
+    self._show_t = rl.get_time()
+    return True
+
+  def _handle_mouse_release(self, mouse_pos: MousePos):
+    pt = rl.Vector2(mouse_pos.x, mouse_pos.y)
+    if rl.check_collision_point_rec(pt, self._close_rect):
+      gui_app.pop_widget()
+      return
+
+    # Tapping the unlock card cycles extra unlocks if multiple earned on the same drive
+    if self._snapshot and rl.check_collision_point_rec(pt, self._unlock_rect):
+      unlocks = (self._snapshot.get("last_trip") or {}).get("new_unlocks") or []
+      if len(unlocks) > 1:
+        self._unlock_idx = (self._unlock_idx + 1) % len(unlocks)
+        return
+
+    # Tapping header/backdrop dismisses cleanly
+    if mouse_pos.y < self._rect.y + 110:
+      gui_app.pop_widget()
+
+  def _render(self, rect: rl.Rectangle):
+    if ui_state.started:
+      gui_app.pop_widget()
+      return
+    rl.draw_rectangle_rec(rect, PB_BLACK)
+    if not self._snapshot:
+      return
+
+    snap = self._snapshot
+    last_trip = snap.get("last_trip") or {}
+    trip = last_trip.get("trip") or {}
+    profile = snap.get("profile") or {}
+    streak = profile.get("streak") or {}
+    pbs = last_trip.get("personal_bests") or []
+    unlocks = last_trip.get("new_unlocks") or []
+    model_bests = snap.get("model_bests") or []
+
+    is_metric = ui_state.is_metric
+    now = rl.get_time()
+    elapsed = max(0.0, now - self._show_t)
+    anim_frame = int(now / ASCII_FLIP_S) % 2
+
+    # Top header bar
+    pad = 40
+    hdr_h = 84
+    font_bold = gui_app.font(FontWeight.BOLD)
+    font_mono = gui_app.font(FontWeight.MONO)
+
+    rl.draw_text_ex(font_bold, "DRIVE RECAP", rl.Vector2(rect.x + pad, rect.y + 24), 48, 0, PB_WHITE)
+
+    close_w, close_h = 220, 68
+    self._close_rect = rl.Rectangle(rect.x + rect.width - pad - close_w, rect.y + 18, close_w, close_h)
+    rl.draw_rectangle_rounded(self._close_rect, 0.25, 6, PB_DARK_CARD)
+    rl.draw_rectangle_lines_ex(self._close_rect, 2, PB_DARK_BORDER)
+    c_txt = "CLOSE"
+    cm = measure_text_cached(font_mono, c_txt, 28)
+    rl.draw_text_ex(
+      font_mono, c_txt,
+      rl.Vector2(self._close_rect.x + (close_w - cm.x) / 2, self._close_rect.y + (close_h - cm.y) / 2),
+      28, 0, PB_WHITE,
+    )
+
+    # 2x2 Pit Board Mosaic
+    gap = 28
+    grid_y = rect.y + hdr_h + 24
+    cell_w = (rect.width - 2 * pad - gap) / 2.0
+    cell_h = (rect.height - hdr_h - 24 - pad - gap) / 2.0
+
+    r_tl = rl.Rectangle(rect.x + pad, grid_y, cell_w, cell_h)
+    r_tr = rl.Rectangle(rect.x + pad + cell_w + gap, grid_y, cell_w, cell_h)
+    r_bl = rl.Rectangle(rect.x + pad, grid_y + cell_h + gap, cell_w, cell_h)
+    r_br = rl.Rectangle(rect.x + pad + cell_w + gap, grid_y + cell_h + gap, cell_w, cell_h)
+    self._unlock_rect = r_bl
+
+    # Top-Left: Animated Trip Fill Gauge
+    target_pct = int(trip.get("engagement_pct", 0))
+    u = min(1.0, elapsed / TRIP_SWEEP_S)
+    shown_pct = int(round(target_pct * (1.0 - (1.0 - u) ** 3)))
+    draw_trip_gauge(r_tl, shown_pct, float(trip.get("assisted_m", 0.0)), is_metric)
+
+    # Top-Right: Streak Board
+    draw_streak_board(r_tr, streak)
+
+    # Bottom-Left: Newly Unlocked ASCII Poster (or Home Tile)
+    if unlocks:
+      idx = min(self._unlock_idx, len(unlocks) - 1)
+      rem = max(0, len(unlocks) - 1 - idx)
+      draw_unlock_poster(r_bl, unlocks[idx], anim_frame=anim_frame, more_count=rem)
+    else:
+      draw_home_tile(r_bl, profile, is_metric, right_label="DONE")
+
+    # Bottom-Right: Personal Best (or top Model Best fallback)
+    if pbs:
+      draw_pb_board(r_br, pbs[0], is_metric)
+    elif model_bests:
+      top_m = model_bests[0]
+      fallback_pb = {
+        "header": "BEST . LONGEST RUN",
+        "scope": top_m.get("scope", "MODEL"),
+        "unit_type": "distance",
+        "value": top_m.get("longest_run_m", 0.0),
+        "prev_value": top_m.get("total_assisted_m", 0.0),
+        "delta": top_m.get("best_clean_run_m", 0.0),
+      }
+      draw_pb_board(r_br, fallback_pb, is_metric)
+    else:
+      draw_home_tile(r_br, profile, is_metric, right_label="DONE")
+
+
+class _PitBoardRowWidget(Widget):
+  """Two side-by-side Pit Board cards inside a tici Scroller."""
+
+  def __init__(self, left_item: tuple[str, Any], right_item: tuple[str, Any] | None, row_height: int = 340):
+    super().__init__()
+    self._left = left_item
+    self._right = right_item
+    self._row_height = row_height
+    self.set_rect(rl.Rectangle(0, 0, 1400, row_height))
+
+  def _draw_slot(self, rect: rl.Rectangle, item: tuple[str, Any], is_metric: bool, anim_frame: int) -> None:
+    kind, payload = item
+    if kind == "streak":
+      draw_streak_board(rect, payload)
+    elif kind == "tile":
+      draw_home_tile(rect, payload, is_metric, right_label="LOCAL")
+    elif kind == "trip":
+      draw_trip_gauge(rect, int(payload.get("engagement_pct", 0)), float(payload.get("assisted_m", 0.0)), is_metric)
+    elif kind == "pb":
+      draw_pb_board(rect, payload, is_metric)
+    elif kind == "unlock":
+      draw_unlock_poster(rect, payload, anim_frame=anim_frame, more_count=0)
+    elif kind == "locked":
+      draw_locked_achievement_card(rect, payload, is_metric)
+
+  def _render(self, rect: rl.Rectangle):
+    gap = 24
+    col_w = (rect.width - gap) / 2.0
+    is_metric = ui_state.is_metric
+    anim_frame = int(rl.get_time() / ASCII_FLIP_S) % 2
+
+    self._draw_slot(rl.Rectangle(rect.x, rect.y, col_w, rect.height), self._left, is_metric, anim_frame)
+    if self._right is not None:
+      self._draw_slot(rl.Rectangle(rect.x + col_w + gap, rect.y, col_w, rect.height), self._right, is_metric, anim_frame)
+
+
+class TiciPitBoardPanel(Widget):
+  """Dedicated 'Pit Board' tab in SettingsLayoutSP on comma 3X (scrollable ASCII Trophy Wall)."""
+
+  def __init__(self, snapshot_store: SnapshotStore | None = None):
+    super().__init__()
+    self._store = snapshot_store or SnapshotStore()
+    self._scroller = Scroller([], line_separator=False, spacing=24)
+    self._built_updated_at: int = -1
+
+  def show_event(self):
+    super().show_event()
+    self._rebuild_if_needed(force=True)
+    self._scroller.show_event()
+
+  def _rebuild_if_needed(self, force: bool = False):
+    snap = self._store.get_snapshot(force=force)
+    updated_at = int(snap.get("updated_at_epoch", 0)) if snap else -2
+    if not force and updated_at == self._built_updated_at:
+      return
+    self._built_updated_at = updated_at
+
+    rows: list[Widget] = []
+    if snap:
+      profile = snap.get("profile") or {}
+      streak = profile.get("streak") or {}
+      rows.append(_PitBoardRowWidget(("streak", streak), ("tile", profile), row_height=340))
+
+      last_trip = snap.get("last_trip")
+      if last_trip and last_trip.get("trip"):
+        pbs = last_trip.get("personal_bests") or []
+        right = ("pb", pbs[0]) if pbs else None
+        rows.append(_PitBoardRowWidget(("trip", last_trip["trip"]), right, row_height=340))
+
+      # Trophy Wall: unlocked first (vivid Pit Board ASCII), then locked sorted by tier & progress
+      achs = list(snap.get("achievements") or [])
+      unlocked = [a for a in achs if a.get("unlocked")]
+      locked = [a for a in achs if not a.get("unlocked")]
+      locked.sort(key=lambda a: (int(a.get("tier", 0)), -float(a.get("progress", 0.0))))
+
+      ordered_cards: list[tuple[str, Any]] = [("unlock", a) for a in unlocked] + [("locked", a) for a in locked]
+      for i in range(0, len(ordered_cards), 2):
+        left_c = ordered_cards[i]
+        right_c = ordered_cards[i + 1] if i + 1 < len(ordered_cards) else None
+        rows.append(_PitBoardRowWidget(left_c, right_c, row_height=310))
+
+    self._scroller = Scroller(rows, line_separator=False, spacing=24)
+
+  def _render(self, rect: rl.Rectangle):
+    self._rebuild_if_needed(force=False)
+    if self._built_updated_at == -2:
+      font = gui_app.font(FontWeight.BOLD)
+      font_m = gui_app.font(FontWeight.MONO)
+      t1 = "PIT BOARD READY"
+      m1 = measure_text_cached(font, t1, 72)
+      rl.draw_text_ex(font, t1, rl.Vector2(rect.x + (rect.width - m1.x) / 2, rect.y + rect.height * 0.36), 72, 0, PB_WHITE)
+      t2 = "COMPLETE A DRIVE TO UNLOCK YOUR FIRST ACHIEVEMENTS"
+      m2 = measure_text_cached(font_m, t2, 28)
+      rl.draw_text_ex(font_m, t2, rl.Vector2(rect.x + (rect.width - m2.x) / 2, rect.y + rect.height * 0.50), 28, 0, PB_MUTED)
+      return
+
+    self._scroller.render(rect)

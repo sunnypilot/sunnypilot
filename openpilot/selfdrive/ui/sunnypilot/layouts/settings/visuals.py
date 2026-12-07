@@ -93,6 +93,12 @@ class VisualsLayout(Widget):
            "This displays what the car is currently doing, not what the planner is requesting."),
         None,
       ),
+      "DrivingGamification": (
+        lambda: tr("Driving Pit Board (Offroad)"),
+        tr("Show offroad-only Pit Board summaries for streaks, personal bests, and ASCII achievements after parking. " +
+           "Stored locally on-device with zero GPS or location collection."),
+        None,
+      ),
     }
     self._toggles = {}
     for param, (title, desc, callback) in self._toggle_defs.items():

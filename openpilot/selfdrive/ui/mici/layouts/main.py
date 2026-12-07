@@ -15,6 +15,9 @@ from openpilot.system.ui.lib.application import gui_app
 if gui_app.sunnypilot_ui():
   from openpilot.selfdrive.ui.sunnypilot.mici.layouts.settings import SettingsLayoutSP as SettingsLayout
   from openpilot.selfdrive.ui.sunnypilot.mici.layouts.home import MiciHomeLayoutSP as MiciHomeLayout
+  from openpilot.selfdrive.ui.sunnypilot.gamification.mici_recap import MiciPitBoardRecap
+  from openpilot.sunnypilot.gamification.paths import is_gamification_enabled
+  from openpilot.sunnypilot.gamification.snapshot_store import SnapshotStore
 
 ONROAD_DELAY = 2.5  # seconds
 GREET_IGNITION_OFF_TIME = 60 * 60  # greet again when the car turns on after being off this long
@@ -38,6 +41,8 @@ class MiciMainLayout(Scroller):
     self._settings_layout = SettingsLayout()
     self._car_onroad_layout = AugmentedRoadView(bookmark_callback=self._on_bookmark_clicked)
     self._body_onroad_layout = BodyLayout()
+    self._gamification_store = SnapshotStore() if gui_app.sunnypilot_ui() else None
+    self._pit_board_recap = MiciPitBoardRecap(self._gamification_store) if self._gamification_store is not None else None
 
     # Initialize widget rects
     for widget in (self._home_layout, self._alerts_layout, self._settings_layout,
@@ -125,6 +130,19 @@ class MiciMainLayout(Scroller):
     if not CS.standstill and self._prev_standstill:
       gui_app.pop_widgets_to(self, lambda: self._scroll_to(self._onroad_layout))
     self._prev_standstill = CS.standstill
+
+    # Offroad-only Pit Board recap when a new finished drive arrives
+    if (
+      self._gamification_store is not None
+      and self._pit_board_recap is not None
+      and not ui_state.started
+      and not gui_app.widget_in_stack(self._pit_board_recap)
+      and is_gamification_enabled(ui_state.params)
+      and self._gamification_store.has_unseen_trip()
+    ):
+      self._gamification_store.mark_trip_seen()
+      if self._pit_board_recap.load_latest(auto_play=True):
+        gui_app.push_widget(self._pit_board_recap)
 
   def _on_interactive_timeout(self):
     # Don't pop if onboarding
