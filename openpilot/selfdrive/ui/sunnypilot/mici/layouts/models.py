@@ -98,9 +98,12 @@ class ModelsLayoutMici(NavScroller):
     self.blendful_toggle = BigParamControl(tr("blendful (alpha)"), "Blendful",
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model."))
+    self.blendful_readout_toggle = BigParamControl(tr("blendful readout"), "BlendfulReadout",
+                                                   description=tr("Shows Blendful's pull toward lane center, in centimeters, at the top of " +
+                                                                  "the driving view. The lane center line stays on either way."))
 
     self.main_items = [self.current_model_info, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
-                       self.blendful_toggle]
+                       self.blendful_toggle, self.blendful_readout_toggle]
     self._scroller.add_widgets(self.main_items)
 
   @property
@@ -213,6 +216,7 @@ class ModelsLayoutMici(NavScroller):
   def show_event(self):
     super().show_event()
     self.blendful_toggle.refresh()
+    self.blendful_readout_toggle.refresh()
 
   def _update_state(self):
     super()._update_state()
@@ -223,8 +227,9 @@ class ModelsLayoutMici(NavScroller):
     self.current_model_info.info_header._shimmer = False
 
     blendful_allowed = ui_state.active_runner_tinygrad
+    blendful_on = blendful_allowed and ui_state.params.get_bool("Blendful")
     if blendful_allowed:
-      self.blendful_toggle.set_checked(ui_state.params.get_bool("Blendful"))
+      self.blendful_toggle.set_checked(blendful_on)
       self.blendful_toggle.set_enabled(True)
     else:
       self.blendful_toggle.set_checked(False)
@@ -232,6 +237,7 @@ class ModelsLayoutMici(NavScroller):
     blendful_value = "" if blendful_allowed else tr("custom model only")
     if self.blendful_toggle.value != blendful_value:
       self.blendful_toggle.set_value(blendful_value)
+    self.blendful_readout_toggle.set_enabled(blendful_on)
 
     manager = self.model_manager
     self._download_frame += 1
