@@ -599,16 +599,12 @@ def draw_badge_card(
       _draw_text_fitted(font_reg, date_txt, rx + rw, pill_y + (pill_h - tag_m.y) / 2.0, rw - pill_w - 8 * s, 16 * s, PB_MUTED, align="right")
   else:
     pct_txt = f"{int(round(ratio * 100))}%"
-    pct_size = max(12, int(round(18 * s)))
-    pct_m = measure_text_cached(font_mono, pct_txt, pct_size)
-    row_y = rect.y + rect.height - 40 * s
-    bar_h = 8 * s
-    bar_w = max(24 * s, rw - pct_m.x - 14 * s)
-    bar_y = row_y + (pct_m.y - bar_h) / 2.0 + 1 * s
-    rl.draw_rectangle_rounded(rl.Rectangle(rx, bar_y, bar_w, bar_h), 1.0, 4, PB_TRACK_BG)
-    if ratio > 0.01:
-      rl.draw_rectangle_rounded(rl.Rectangle(rx, bar_y, max(bar_h, bar_w * ratio), bar_h), 1.0, 4, accent)
-    _draw_text_fitted(font_mono, pct_txt, rx + rw, row_y, pct_m.x + 6 * s, pct_size, accent, align="right")
+    row_y = rect.y + rect.height - 46 * s
+    sub_size = max(12, int(round(18 * s)))
+    sub_m = measure_text_cached(font_reg, "complete", sub_size)
+    pct_m = _draw_text_fitted(font_bold, pct_txt, rx, row_y, rw - sub_m.x - 10 * s, 28 * s, accent, align="left", max_h=34 * s)
+    sub_y = row_y + (pct_m.y - sub_m.y) * 0.78
+    _draw_text_fitted(font_reg, "complete", rx + pct_m.x + 8 * s, sub_y, rw - pct_m.x - 10 * s, sub_size, PB_MUTED, align="left")
 
 
 def draw_unlock_poster(
