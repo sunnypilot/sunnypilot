@@ -151,7 +151,7 @@ class TorqueSettingsLayout(Widget):
   def _get_current_torque_version_label(self):
     current_val_bytes = ui_state.params.get("TorqueControlTune")
     if current_val_bytes is None:
-      return tr("Default")
+      return tr("Default (v1.0)")
 
     try:
       current_val = float(current_val_bytes)
@@ -161,7 +161,7 @@ class TorqueSettingsLayout(Widget):
     except (ValueError, KeyError):
       pass
 
-    return tr("Default")
+    return tr("Default (v1.0)")
 
   def _show_torque_version_dialog(self):
     options_map = {}
@@ -174,7 +174,7 @@ class TorqueSettingsLayout(Widget):
     # Sort options by label in descending order
     sorted_labels = sorted(options_map.keys(), key=lambda k: options_map[k], reverse=True)
 
-    nodes = [TreeNode(tr("Default"))]
+    nodes = [TreeNode(tr("Default (v1.0)"))]
     for label in sorted_labels:
       nodes.append(TreeNode(label))
 
@@ -185,7 +185,7 @@ class TorqueSettingsLayout(Widget):
     def handle_selection(result: int):
       if result == DialogResult.CONFIRM and self._torque_version_dialog:
         selected_ref = self._torque_version_dialog.selection_ref
-        if selected_ref == tr("Default"):
+        if selected_ref == tr("Default (v1.0)"):
           ui_state.params.remove("TorqueControlTune")
         elif selected_ref in options_map:
           ui_state.params.put("TorqueControlTune", options_map[selected_ref])
