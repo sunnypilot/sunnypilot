@@ -192,12 +192,13 @@ class CerealTelemetryWorker:
         v_ego = float(cs.vEgo) if cs is not None else 0.0
         a_ego = float(cs.aEgo) if cs is not None else 0.0
 
-        lat, lng = None, None
+        lat, lng, bearing_deg = None, None, None
         for gps_svc in ("gpsLocationExternal", "gpsLocation"):
           if sm.valid[gps_svc]:
             gps = sm[gps_svc]
             if gps.hasFix:
               lat, lng = float(gps.latitude), float(gps.longitude)
+              bearing_deg = float(gps.bearingDeg)
               break
 
         if sm.valid["selfdriveState"] and sm.valid["selfdriveStateSP"]:
@@ -226,7 +227,7 @@ class CerealTelemetryWorker:
           status = "disengaged"
 
         transitioned = self._tracker.update(
-          now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng,
+          now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng, bearing_deg=bearing_deg,
         )
         snap = self._tracker.snapshot()
         self._hub.update_topic("trip", snap, force_push=transitioned)

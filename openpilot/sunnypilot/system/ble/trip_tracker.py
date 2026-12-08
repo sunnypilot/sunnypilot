@@ -76,6 +76,10 @@ class _Trip:
   hard_brakes: int = 0
   segments: list[list] = field(default_factory=list)  # [status, meters, seconds]
   coords: list[list] = field(default_factory=list)  # [t_s, lat, lng, status]
+  pose_lat: float | None = None
+  pose_lng: float | None = None
+  pose_bearing: float | None = None
+  pose_v_ego: float = 0.0
 
 
 class TripTracker:
@@ -104,6 +108,7 @@ class TripTracker:
     a_ego: float,
     lat: float | None = None,
     lng: float | None = None,
+    bearing_deg: float | None = None,
   ) -> bool:
     """Advance trip state. Returns True if a significant state/event transition occurred."""
     if status not in ALL_STATUSES:
@@ -161,7 +166,12 @@ class TripTracker:
         self._last_hard_brake_at = now
         transitioned = True
 
+    trip.pose_v_ego = max(v_ego, 0.0)
     if lat is not None and lng is not None and (abs(lat) > 1e-5 or abs(lng) > 1e-5):
+      trip.pose_lat = lat
+      trip.pose_lng = lng
+      if bearing_deg is not None and math.isfinite(bearing_deg):
+        trip.pose_bearing = bearing_deg % 360.0
       self._record_coord(trip, lat, lng, status)
 
     return transitioned
@@ -183,7 +193,7 @@ class TripTracker:
     trip = self._trip
     if trip is None:
       return None
-    return {
+    out = {
       "id": trip.id,
       "state": trip.state,
       "status": trip.status,
@@ -200,6 +210,14 @@ class TripTracker:
       "segments": [[s, round(m, 1), round(sec, 1)] for s, m, sec in trip.segments],
       "coords": trip.coords,
     }
+    if trip.pose_lat is not None and trip.pose_lng is not None:
+      out["pose"] = {
+        "lat": round(trip.pose_lat, 6),
+        "lng": round(trip.pose_lng, 6),
+        "bearing": round(trip.pose_bearing, 1) if trip.pose_bearing is not None else None,
+        "v_ego": round(trip.pose_v_ego, 2),
+      }
+    return out
 
   def _start_trip(self, now: float, status: str) -> None:
     self._seq += 1

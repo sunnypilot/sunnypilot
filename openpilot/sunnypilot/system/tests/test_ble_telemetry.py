@@ -138,6 +138,21 @@ class TestTripTracker(OpenpilotTestCase):
     assert snap["duration_s"] == 0.5
     assert snap["distance_m"] == 5.0
 
+  def test_live_pose_updates_every_tick(self):
+    tracker = TripTracker(boot_token="b1", wall=lambda: 1_700_000_000.0)
+    tracker.update(0.0, started=True, status="engaged", v_ego=12.5, a_ego=0.0, lat=37.123456, lng=-122.654321, bearing_deg=92.4)
+    # 0.25s and ~3m later: coords stays at 1 entry, but pose reflects latest fix and speed
+    tracker.update(0.25, started=True, status="engaged", v_ego=13.25, a_ego=0.0, lat=37.123480, lng=-122.654300, bearing_deg=95.7)
+    snap = tracker.snapshot()
+    assert snap is not None
+    assert len(snap["coords"]) == 1
+    assert snap["pose"] == {
+      "lat": 37.12348,
+      "lng": -122.6543,
+      "bearing": 95.7,
+      "v_ego": 13.25,
+    }
+
 
 class TestTelemetryHubAndSession(OpenpilotTestCase):
   def test_hub_rate_limiting_and_ended_trip_dedup(self):
