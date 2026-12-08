@@ -48,7 +48,7 @@ git remote remove origin || true # ensure cleanup
 git remote add origin "$GIT_ORIGIN"
 
 # LFS files upload to the HF bucket from lfs.py's pre-push hook (needs HF_TOKEN and hf-xet)
-if [ -f lfs.py ] && grep -qs 'filter=lfs' .gitattributes .git/info/attributes; then
+if [ -f lfs.py ] && grep -qs 'filter=lfs' .gitattributes; then
   ./lfs.py install
 fi
 #git push origin -d $DEV_BRANCH || true # Ensuring we delete the remote branch if it exists as we are wiping it out
