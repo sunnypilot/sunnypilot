@@ -5,6 +5,8 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import threading
+import time
+
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.lib.prime_state import PrimeType
@@ -20,6 +22,8 @@ from openpilot.system.ui.widgets.network import AdvancedNetworkSettings, Network
 class AdvancedNetworkSettingsSP(AdvancedNetworkSettings):
   def __init__(self, wifi_manager: WifiManagerSP):
     super().__init__(wifi_manager)
+    # base class assigns the attribute with the wider WifiManager type; narrow it to the SP type
+    self._wifi_manager: WifiManagerSP = wifi_manager
     self._share_internet_state = False
     self._last_share_internet_sync = 0.0
     self._can_cleanup_stale_nat = False
