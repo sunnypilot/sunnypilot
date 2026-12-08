@@ -78,6 +78,28 @@ def load_turn_plan_config(is_angle_control: bool, config_path: str = CONFIG_PATH
   )
 
 
+def save_turn_plan_enabled(enabled: bool, config_path: str = CONFIG_PATH) -> None:
+  """Persist toggle state atomically while preserving any custom tuning overrides."""
+  data: dict = {}
+  try:
+    with open(config_path) as f:
+      loaded = json.load(f)
+    if isinstance(loaded, dict):
+      data = loaded
+  except (OSError, ValueError):
+    pass
+
+  data["enabled"] = bool(enabled)
+  parent = os.path.dirname(config_path)
+  if parent:
+    os.makedirs(parent, exist_ok=True)
+  tmp_path = f"{config_path}.tmp.{os.getpid()}"
+  with open(tmp_path, "w") as f:
+    json.dump(data, f, indent=2)
+    f.flush()
+  os.replace(tmp_path, config_path)
+
+
 def turn_plan_weight(v_ego: float, v_full: float = DEFAULT_V_FULL, v_end: float = DEFAULT_V_END) -> float:
   """1.0 at/below v_full, 0.0 at/above v_end, linear in between."""
   return float(np.interp(v_ego, [v_full, v_end], [1.0, 0.0]))

@@ -104,6 +104,7 @@ class ModelState(ModelStateBase):
     overrides = {override.key: override.value for override in model_bundle.overrides} if model_bundle else {}
 
     self.LAT_SMOOTH_SECONDS = float(overrides.get('lat', ".0"))
+    self.BASE_LAT_SMOOTH_SECONDS = self.LAT_SMOOTH_SECONDS
     self.LONG_SMOOTH_SECONDS = float(overrides.get('long', ".0"))
     self.MIN_LAT_CONTROL_SPEED = 0.3
     self.PLANPLUS_CONTROL: float = 1.0
@@ -382,10 +383,11 @@ def main(demo=False):
     CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("modeld got CarParams: %s", CP.brand)
   is_angle_control = CP.steerControlType == car.CarParams.SteerControlType.angle
+  turn_plan_cfg = load_turn_plan_config(is_angle_control)
   for m in (model, small_model):
     if m is not None:
-      m.LAT_SMOOTH_SECONDS = lat_smooth_seconds(m.LAT_SMOOTH_SECONDS, CP.steerControlType)
-      m.turn_plan_config = load_turn_plan_config(is_angle_control)
+      m.turn_plan_config = turn_plan_cfg
+      m.LAT_SMOOTH_SECONDS = lat_smooth_seconds(m.BASE_LAT_SMOOTH_SECONDS, CP.steerControlType, enabled=turn_plan_cfg.enabled)
 
   # TODO Move smooth seconds to action function
   long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
@@ -441,7 +443,9 @@ def main(demo=False):
     if sm.frame % 60 == 0:
       model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
-      model.turn_plan_config = load_turn_plan_config(is_angle_control)
+      turn_plan_cfg = load_turn_plan_config(is_angle_control)
+      model.turn_plan_config = turn_plan_cfg
+      model.LAT_SMOOTH_SECONDS = lat_smooth_seconds(model.BASE_LAT_SMOOTH_SECONDS, CP.steerControlType, enabled=turn_plan_cfg.enabled)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
     lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS

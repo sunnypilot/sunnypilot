@@ -23,6 +23,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
+from openpilot.sunnypilot.modeld_v2.turn_plan import load_turn_plan_config
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.curvature_ramp import CurvatureRamp
 
@@ -62,7 +63,9 @@ class Controls(ControlsExt):
     self.VM = VehicleModel(self.CP)
     self.LaC: LatControl
     # angle commands go to the rack as sent: ramp each 20 Hz model curvature in rather than step to it
-    self.curvature_ramp = CurvatureRamp() if self.CP.steerControlType == car.CarParams.SteerControlType.angle else None
+    is_angle_control = self.CP.steerControlType == car.CarParams.SteerControlType.angle
+    self.curvature_ramp = CurvatureRamp() if is_angle_control else None
+    self.turn_smooth_enabled = load_turn_plan_config(is_angle_control).enabled
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
       self.LaC = LatControlAngle(self.CP, self.CP_SP, self.CI, DT_CTRL)
     elif self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
@@ -148,7 +151,11 @@ class Controls(ControlsExt):
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
       if self.curvature_ramp is not None:
-        new_desired_curvature = self.curvature_ramp.update(new_desired_curvature, self.sm.updated['modelV2'], CC.latActive)
+        if self.sm.frame % 300 == 0:
+          self.turn_smooth_enabled = load_turn_plan_config(True).enabled
+        new_desired_curvature = self.curvature_ramp.update(
+          new_desired_curvature, self.sm.updated['modelV2'], CC.latActive and self.turn_smooth_enabled
+        )
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

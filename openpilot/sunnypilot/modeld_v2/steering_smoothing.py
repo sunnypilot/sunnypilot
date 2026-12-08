@@ -11,7 +11,7 @@ from opendbc.car.structs import car
 ANGLE_LAT_SMOOTH_SECONDS = 0.05
 
 
-def lat_smooth_seconds(bundle_value: float, steer_control_type) -> float:
-  if steer_control_type == car.CarParams.SteerControlType.angle:
+def lat_smooth_seconds(bundle_value: float, steer_control_type, enabled: bool = True) -> float:
+  if enabled and steer_control_type == car.CarParams.SteerControlType.angle:
     return max(bundle_value, ANGLE_LAT_SMOOTH_SECONDS)
   return bundle_value

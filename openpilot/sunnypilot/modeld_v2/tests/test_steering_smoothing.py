@@ -14,6 +14,10 @@ class TestSteeringSmoothing(unittest.TestCase):
     self.assertAlmostEqual(lat_smooth_seconds(0.0, car.CarParams.SteerControlType.torque), 0.0)
     self.assertAlmostEqual(lat_smooth_seconds(0.02, car.CarParams.SteerControlType.curvature), 0.02)
 
+  def test_disabled_leaves_angle_control_unchanged(self):
+    self.assertAlmostEqual(lat_smooth_seconds(0.0, car.CarParams.SteerControlType.angle, enabled=False), 0.0)
+    self.assertAlmostEqual(lat_smooth_seconds(0.08, car.CarParams.SteerControlType.angle, enabled=False), 0.08)
+
 
 if __name__ == "__main__":
   unittest.main()

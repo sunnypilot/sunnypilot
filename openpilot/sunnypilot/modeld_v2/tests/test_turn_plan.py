@@ -16,6 +16,7 @@ from openpilot.sunnypilot.modeld_v2.turn_plan import (
   blend_turn_plan,
   effective_lat_smooth_seconds,
   load_turn_plan_config,
+  save_turn_plan_enabled,
   turn_plan_weight,
 )
 
@@ -89,6 +90,21 @@ class TestTurnPlan(unittest.TestCase):
       with open(path, "w") as f:
         json.dump({"enabled": False}, f)
       self.assertFalse(load_turn_plan_config(is_angle_control=True, config_path=path).enabled)
+
+  def test_save_turn_plan_enabled_creates_and_preserves_overrides(self):
+    with tempfile.TemporaryDirectory() as tmpdir:
+      path = os.path.join(tmpdir, "nested", "turn_plan_smooth.json")
+      save_turn_plan_enabled(False, config_path=path)
+      self.assertFalse(load_turn_plan_config(is_angle_control=True, config_path=path).enabled)
+
+      # Add custom tuning values and toggle back on: custom values must be preserved
+      with open(path, "w") as f:
+        json.dump({"enabled": False, "scale": 0.9, "tau_low": 0.12}, f)
+      save_turn_plan_enabled(True, config_path=path)
+      cfg = load_turn_plan_config(is_angle_control=True, config_path=path)
+      self.assertTrue(cfg.enabled)
+      self.assertAlmostEqual(cfg.scale, 0.9)
+      self.assertAlmostEqual(cfg.tau_low, 0.12)
 
 
 if __name__ == "__main__":

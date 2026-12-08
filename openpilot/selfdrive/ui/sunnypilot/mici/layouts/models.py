@@ -10,8 +10,9 @@ import raylib_nb as rl
 
 from openpilot.cereal import custom
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
+from openpilot.sunnypilot.modeld_v2.turn_plan import load_turn_plan_config, save_turn_plan_enabled
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl, BigToggle
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
@@ -99,8 +100,15 @@ class ModelsLayoutMici(NavScroller):
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model."))
 
+    self.turn_smooth_toggle = BigToggle(
+      tr("smooth turns"),
+      initial_state=load_turn_plan_config(True).enabled,
+      toggle_callback=save_turn_plan_enabled,
+      description=tr("Smooths turns on angle-steered cars: low-speed 85% plan blend, curvature low-pass, and 20 Hz frame ramp. Updates live within 3 s."),
+    )
+
     self.main_items = [self.current_model_info, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
-                       self.blendful_toggle]
+                       self.blendful_toggle, self.turn_smooth_toggle]
     self._scroller.add_widgets(self.main_items)
 
   @property
@@ -213,6 +221,7 @@ class ModelsLayoutMici(NavScroller):
   def show_event(self):
     super().show_event()
     self.blendful_toggle.refresh()
+    self.turn_smooth_toggle.set_checked(load_turn_plan_config(True).enabled)
 
   def _update_state(self):
     super()._update_state()
