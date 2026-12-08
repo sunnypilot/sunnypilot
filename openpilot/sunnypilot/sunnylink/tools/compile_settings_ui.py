@@ -163,7 +163,7 @@ def _canon_section(section: dict, macros: dict) -> dict:
   if "attestation_required" in section:
     out["attestation_required"] = section["attestation_required"]
   out["items"] = [_canon_item(i, macros) for i in section.get("items", [])]
-  if "sub_panels" in section and section["sub_panels"]:
+  if section.get("sub_panels"):
     out["sub_panels"] = [_canon_sub_panel(sp, macros) for sp in section["sub_panels"]]
   for k, v in section.items():
     if k not in out and k != "order":
@@ -193,11 +193,11 @@ def _canon_panel(page: dict, macros: dict) -> dict:
     out["remote_configurable"] = page["remote_configurable"]
   if "description" in page:
     out["description"] = page["description"]
-  if "sections" in page and page["sections"]:
+  if page.get("sections"):
     out["sections"] = [_canon_section(s, macros) for s in page["sections"]]
-  if "items" in page and page["items"]:
+  if page.get("items"):
     out["items"] = [_canon_item(i, macros) for i in page["items"]]
-  if "sub_panels" in page and page["sub_panels"]:
+  if page.get("sub_panels"):
     out["sub_panels"] = [_canon_sub_panel(sp, macros) for sp in page["sub_panels"]]
   return out
 
