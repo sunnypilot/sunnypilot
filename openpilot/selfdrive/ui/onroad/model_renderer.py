@@ -1,10 +1,7 @@
 import colorsys
 import numpy as np
 import raylib_nb as rl
-from openpilot.cereal import messaging
-from opendbc.car.structs import car
 from dataclasses import dataclass, field
-from openpilot.common.params import Params
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
@@ -45,7 +42,6 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     Widget.__init__(self)
     ChevronMetrics.__init__(self)
     ModelRendererSP.__init__(self)
-    self._longitudinal_control = False
     self._lane_line_probs = np.zeros(4, dtype=np.float32)
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
@@ -71,11 +67,6 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
       colors=[],
       stops=[],
     )
-
-    # Get longitudinal control setting from car parameters
-    if car_params := Params().get("CarParams"):
-      cp = messaging.log_from_bytes(car_params, car.CarParams)
-      self._longitudinal_control = cp.openpilotLongitudinalControl
 
   def set_transform(self, transform: np.ndarray):
     self._car_space_transform = transform.astype(np.float32)
@@ -105,13 +96,10 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     self._counter += 1
     self._path_half_width = self._get_path_half_width()
 
-    if sm.updated['carParams']:
-      self._longitudinal_control = sm['carParams'].openpilotLongitudinalControl
-
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = self._longitudinal_control and radar_state is not None
+    render_lead_indicator = ui_state.has_longitudinal_control and radar_state is not None
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
@@ -196,7 +184,7 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     self._update_path_gradient()
 
   def _update_path_gradient(self):
-    if not self._longitudinal_control:
+    if not ui_state.has_longitudinal_control:
       return
 
     path_pts = self._path.projected_points + self._draw_offset()
@@ -290,7 +278,7 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
       self.rainbow_path.draw_rainbow_path(self._rect, self._path)
       return
 
-    if not self._longitudinal_control:
+    if not ui_state.has_longitudinal_control:
       draw_polygon(self._rect, self._path.projected_points, gradient=STOCK_PATH_GRADIENT)
     elif len(self._path_gradient.colors) > 1:
       draw_polygon(self._rect, self._path.projected_points, gradient=self._path_gradient)
