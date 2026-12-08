@@ -77,7 +77,7 @@ class TestPlainArtifact(OpenpilotTestCase):
     assert np.array_equal(bundle["run"](**fresh).numpy(), self.model(**fresh).numpy())
 
   def test_replay_check_catches_a_changed_kernel(self):
-    parts, extras = read_parts(self.artifact())
+    parts, _ = read_parts(self.artifact())
     header, blob = parts["run"]
     poisoned = dict(header, check=dict(header["check"], outputs=[header["check"]["inputs"][0][1]]))
     with self.assertRaises(helpers.ArtifactMismatch):
