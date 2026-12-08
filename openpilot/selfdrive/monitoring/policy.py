@@ -46,7 +46,7 @@ class DRIVER_MONITOR_SETTINGS:
     self._TIMEOUT_RECOVERY_FACTOR_MAX = 5.
     self._TIMEOUT_RECOVERY_FACTOR_MIN = 1.25
 
-    self._FACE_THRESHOLD = 0.7
+    self._FACE_THRESHOLD = 0.5  # was 0.7; most lost-face frames scored 0.5-0.7
     self._EYE_THRESHOLD = 0.65
     self._SG_THRESHOLD = 0.9
     self._BLINK_THRESHOLD = 0.865
@@ -69,7 +69,7 @@ class DRIVER_MONITOR_SETTINGS:
     self._PITCH_MAX_OFFSET = 0.124
     self._PITCH_MIN_OFFSET = -0.0881
     self._YAW_MAX_OFFSET = 0.289
-    self._YAW_MIN_OFFSET = -0.0246
+    self._YAW_MIN_OFFSET = -0.15  # was -0.0246; widened to fit learned natural yaw (~-0.07..-0.14)
 
     self._DCAM_UNCERTAIN_ALERT_THRESHOLD = 0.1
     self._DCAM_UNCERTAIN_ALERT_COUNT = int(60  / DT_DMON)
