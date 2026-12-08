@@ -569,7 +569,7 @@ The schema response includes `capability_labels`, which map capability field nam
 The device defines these labels in `capabilities.py:CAPABILITY_LABELS`. Examples:
 
 - `has_longitudinal_control` → "sunnypilot longitudinal control"
-- `torque_allowed` → "torque steering (not available for angle steering vehicles)"
+- `torque_allowed` → "torque steering (not available for angle or curvature steering vehicles)"
 - `brand` → "Vehicle brand"
 
 ### Centralized param enforcement

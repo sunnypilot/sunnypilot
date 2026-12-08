@@ -100,6 +100,7 @@ class EventsBase:
     self.events: list[int] = []
     self.static_events: list[int] = []
     self.event_counters = {}
+    self._nonzero_counters: set[int] = set()
 
   @property
   def names(self) -> list[int]:
@@ -114,22 +115,29 @@ class EventsBase:
     bisect.insort(self.events, event_name)
 
   def clear(self) -> None:
-    self.event_counters = {k: (v + 1 if k in self.events else 0) for k, v in self.event_counters.items()}
+    active = {e for e in self.events if e in self.event_counters}
+    for e in self._nonzero_counters - active:
+      self.event_counters[e] = 0
+    for e in active:
+      self.event_counters[e] += 1
+    self._nonzero_counters = active
     self.events = self.static_events.copy()
 
   def contains(self, event_type: str) -> bool:
-    return any(event_type in self.get_events_mapping().get(e, {}) for e in self.events)
+    mapping = self.get_events_mapping()
+    return any(event_type in mapping.get(e, {}) for e in self.events)
 
   def create_alerts(self, event_types: list[str], callback_args=None):
     if callback_args is None:
       callback_args = []
 
+    mapping = self.get_events_mapping()
     ret = []
     for e in self.events:
-      types = self.get_events_mapping()[e].keys()
+      types = mapping[e]
       for et in event_types:
         if et in types:
-          alert = self.get_events_mapping()[e][et]
+          alert = types[et]
           if not isinstance(alert, Alert):
             alert = alert(*callback_args)
 
@@ -165,6 +173,7 @@ class EventsBase:
 
     if event_name in self.events:
       self.event_counters[event_name] = self.event_counters[event_name] + 1
+      self._nonzero_counters.add(event_name)
       self.events.remove(event_name)
 
   @abstractmethod

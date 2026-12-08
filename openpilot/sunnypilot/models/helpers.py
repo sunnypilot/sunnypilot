@@ -139,8 +139,6 @@ def resolve_bundle_by_ref(
 
 
 def _validate_active_bundle(params: Params, source: str, available_bundles: list[custom.ModelManagerSP.ModelBundle] | None = None) -> None:
-  global _LAST_VALIDATED_RAW
-
   key = ACTIVE_BUNDLE_KEYS[source]
   raw_bundle = params.get(key)
   if not raw_bundle:
