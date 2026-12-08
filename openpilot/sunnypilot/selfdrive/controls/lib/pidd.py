@@ -8,6 +8,7 @@ import math
 import numpy as np
 from collections import deque
 
+from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR
 from opendbc.car.interfaces import get_torque_params
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import log
@@ -19,7 +20,7 @@ from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 # gains are in lateral acceleration, scaled to torque per degree by each car's vehicle model and latAccelFactor
 PIDD_VERSION = 2.0
 INTERP_SPEEDS = [1.0, 1.5, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 30.0]
-KP_INTERP = [250.0, 120.0, 65.0, 30.0, 11.5, 5.5, 3.5, 2.0, 0.8]
+KP_INTERP = [250.0, 120.0, 65.0, 30.0, 11.5, 5.5, 4.0, 2.6, 1.15]
 TD_INTERP = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.2]
 HIGH_SPEED_BP = [25.0, 29.0]
 TURN_RATE_BP = [5.0, 20.0]
@@ -51,6 +52,7 @@ class LatControlPidd(LatControl):
     self.VM = VehicleModel(CP)
     self.pid = PIDController(0.0, 0.0, 0.0, pos_limit=self.steer_max, neg_limit=-self.steer_max)
     self.offline_lat_accel_factor, self.offline_friction = float(torque_params['LAT_ACCEL_FACTOR']), float(torque_params['FRICTION'])
+    self.lat_accel_scale = 380.0 / 310.0 if CP.carFingerprint == HYUNDAI_CAR.KIA_CARNIVAL_4TH_GEN else 1.0
     self.lat_accel_factor = self.friction = None
     self.update_torque_parameters(self.offline_lat_accel_factor, 0.0, self.offline_friction)
 
@@ -74,9 +76,10 @@ class LatControlPidd(LatControl):
     self.rate_span_frames = max(1, int(0.1 / dt))
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
-    # a learned factor below the offline one would raise every gain
-    latAccelFactor = float(np.clip(latAccelFactor, *(r * self.offline_lat_accel_factor for r in LIVE_LAT_ACCEL_FACTOR_RANGE)))
-    friction = float(np.clip(friction, *(r * self.offline_friction for r in LIVE_FRICTION_RANGE)))
+    # the Carnival's factor is learned on the 310 CAN clamp while STEER_MAX is 380
+    scale = self.lat_accel_scale
+    latAccelFactor = float(np.clip(latAccelFactor * scale, *(r * self.offline_lat_accel_factor for r in LIVE_LAT_ACCEL_FACTOR_RANGE)))
+    friction = float(np.clip(friction / scale, *(r * self.offline_friction for r in LIVE_FRICTION_RANGE)))
     if (latAccelFactor, friction) == (self.lat_accel_factor, self.friction):
       return
     self.lat_accel_factor, self.friction = latAccelFactor, friction

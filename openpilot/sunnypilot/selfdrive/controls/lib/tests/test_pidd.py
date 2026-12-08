@@ -110,13 +110,23 @@ class TestPidd(OpenpilotTestCase):
     assert not controller.command_slow.initialized
 
   def test_live_torque_params_rescale_gains(self):
-    controller = make_controller(setup_car(HYUNDAI.KIA_NIRO_EV))
+    controller = make_controller(setup_car(HYUNDAI.KIA_CARNIVAL_4TH_GEN))
+    scale = 380.0 / 310.0
+    self.assertAlmostEqual(controller.lat_accel_factor, controller.offline_lat_accel_factor * scale)
+    self.assertAlmostEqual(controller.friction, controller.offline_friction / scale)
     kp = list(controller.kp)
-    controller.update_torque_parameters(2 * controller.lat_accel_factor, 0.0, controller.friction)
-    assert np.allclose(controller.kp, [k / 2 for k in kp])
+    controller.update_torque_parameters(1.2 * controller.offline_lat_accel_factor, 0.0, controller.friction)
+    assert np.allclose(controller.kp, [k / 1.2 for k in kp])
     assert np.allclose(controller.pid._k_p[1], controller.kp)
     controller.update_torque_parameters(0.5 * controller.offline_lat_accel_factor, 0.0, 0.0)
+    assert np.allclose(controller.kp, [k * scale for k in kp])
+    controller.update_torque_parameters(controller.offline_lat_accel_factor, 0.0, 0.0)
     assert np.allclose(controller.kp, kp)
+
+  def test_scale_stays_off_other_cars(self):
+    controller = make_controller(setup_car(HYUNDAI.KIA_NIRO_EV))
+    self.assertAlmostEqual(controller.lat_accel_factor, controller.offline_lat_accel_factor)
+    self.assertAlmostEqual(controller.friction, controller.offline_friction)
 
   def test_torqued_learns_under_pidd(self):
     estimator = TorqueEstimator(setup_car(HYUNDAI.KIA_NIRO_EV).CP.as_reader())
