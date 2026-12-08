@@ -133,7 +133,7 @@ class Rpc:
 
   def _update_sm(self):
     if self._sm is None:
-      from cereal import messaging
+      from openpilot.cereal import messaging
       self._sm = messaging.SubMaster(["peripheralState", "deviceState"])
     self._sm.update(0)
     return self._sm
