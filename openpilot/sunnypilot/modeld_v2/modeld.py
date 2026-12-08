@@ -35,7 +35,7 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
+from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, get_curvature_from_plan, smooth_value
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -50,6 +50,8 @@ from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
+from openpilot.sunnypilot.modeld_v2.steering_smoothing import lat_smooth_seconds
+from openpilot.sunnypilot.modeld_v2.turn_plan import TurnPlanConfig, blend_turn_plan, effective_lat_smooth_seconds, load_turn_plan_config
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
@@ -105,6 +107,7 @@ class ModelState(ModelStateBase):
     self.LONG_SMOOTH_SECONDS = float(overrides.get('long', ".0"))
     self.MIN_LAT_CONTROL_SPEED = 0.3
     self.PLANPLUS_CONTROL: float = 1.0
+    self.turn_plan_config = TurnPlanConfig(enabled=False)
     self.chestnut = chestnut
 
     pkl_path = _find_driving_pkl(model_bundle)
@@ -246,6 +249,14 @@ class ModelState(ModelStateBase):
     else:
       desired_accel = model_output['action'][0, 1]
       desired_curvature = model_output['action'][0, 0] / (max(2.5, v_ego))**2
+      if self.turn_plan_config.enabled and 'plan' in model_output:
+        plan = model_output['plan'][0]
+        curvature_plan = (plan + (self.PLANPLUS_CONTROL - 1.0) * model_output['planplus'][0]
+                          if 'planplus' in model_output and self.PLANPLUS_CONTROL != 1.0 else plan)
+        plan_curv = float(get_curvature_from_plan(curvature_plan[:, Plan.T_FROM_CURRENT_EULER][:, 2],
+                                                  curvature_plan[:, Plan.ORIENTATION_RATE][:, 2],
+                                                  self.constants.T_IDXS, v_ego, lat_action_t))
+        desired_curvature = blend_turn_plan(desired_curvature, plan_curv, v_ego, self.turn_plan_config)
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -254,7 +265,8 @@ class ModelState(ModelStateBase):
 
     if self.generation is not None and self.generation >= 10: # smooth curvature for post FOF models
       if v_ego > self.MIN_LAT_CONTROL_SPEED:
-        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, self.LAT_SMOOTH_SECONDS)
+        smooth_seconds = effective_lat_smooth_seconds(self.LAT_SMOOTH_SECONDS, v_ego, self.turn_plan_config)
+        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, smooth_seconds)
       else:
         desired_curvature = prev_action.desiredCurvature
 
@@ -369,6 +381,11 @@ def main(demo=False):
   else:
     CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("modeld got CarParams: %s", CP.brand)
+  is_angle_control = CP.steerControlType == car.CarParams.SteerControlType.angle
+  for m in (model, small_model):
+    if m is not None:
+      m.LAT_SMOOTH_SECONDS = lat_smooth_seconds(m.LAT_SMOOTH_SECONDS, CP.steerControlType)
+      m.turn_plan_config = load_turn_plan_config(is_angle_control)
 
   # TODO Move smooth seconds to action function
   long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
@@ -424,6 +441,7 @@ def main(demo=False):
     if sm.frame % 60 == 0:
       model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
+      model.turn_plan_config = load_turn_plan_config(is_angle_control)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
     lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS
