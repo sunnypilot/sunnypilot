@@ -10,7 +10,6 @@ from unittest import mock
 import numpy as np
 import raylib_nb as rl
 
-from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, model_renderer
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelPoints
@@ -26,15 +25,14 @@ class TestMiciRainbowPath(OpenpilotTestCase):
     renderer = object.__new__(model_renderer.ModelRenderer)
     renderer._rect = rl.Rectangle(SIDE_PANEL_WIDTH, 0, 464, 240)
     renderer._path = ModelPoints(projected_points=PATH)
-    renderer._available_filter = FirstOrderFilter(0.0, 0.1, 0.05)
     renderer.rainbow_path = RainbowPath()
-    renderer._longitudinal_control = False
     self.renderer = renderer
     self.calls = []
     patchers = (
       mock.patch.object(model_renderer, 'draw_polygon', lambda rect, points, color=None, gradient=None:
                         self.calls.append((np.array(points), gradient))),
       mock.patch.object(ui_state, 'rainbow_path', True),
+      mock.patch.object(ui_state, 'has_longitudinal_control', False),
     )
     for patcher in patchers:
       patcher.start()
