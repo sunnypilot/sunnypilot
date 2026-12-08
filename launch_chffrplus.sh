@@ -65,12 +65,6 @@ function launch {
     fi
   fi
 
-  # chestnut releases ship the big model as LFS pointers: AGNOS setup has no git-lfs to check them out
-  if head -c 64 openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl 2>/dev/null | grep -q git-lfs; then
-    echo "openpilot/selfdrive/modeld/models/big_*_tinygrad.pkl filter=lfs diff=lfs merge=lfs -text" > .git/info/attributes
-    ./lfs.py pull || echo "lfs.py pull failed"
-  fi
-
   # handle pythonpath
   ln -sfn "$(pwd)" /data/pythonpath
   export PYTHONPATH="$PWD"
