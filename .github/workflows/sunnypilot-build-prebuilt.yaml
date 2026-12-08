@@ -260,10 +260,9 @@ jobs:
           fi
 
           echo "No matching model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=big
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=big 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
@@ -345,10 +344,9 @@ jobs:
           fi
 
           echo "No matching model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=small
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=small 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
@@ -430,10 +428,9 @@ jobs:
           fi
 
           echo "No matching DM model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=dm
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=dm 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
