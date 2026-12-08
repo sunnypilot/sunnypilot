@@ -2,6 +2,8 @@ import base64
 import requests
 from http import HTTPMethod
 
+from openpilot.common.utils import retry
+
 class GithubUtils:
   def __init__(self, api_token, data_token, owner='commaai', api_repo='openpilot', data_repo='ci-artifacts'):
     self.OWNER = owner
@@ -26,12 +28,13 @@ class GithubUtils:
     else:
       headers = {}
     path = f'{self.DATA_ROUTE if data_call else self.API_ROUTE}/{path}'
-    r = requests.request(method, path, headers=headers, data=data)
+    r = requests.request(method, path, headers=headers, data=data, timeout=30)
     if not r.ok and raise_on_failure:
       raise Exception(f"Call to {path} failed with {r.status_code}")
     else:
       return r
 
+  @retry(attempts=5)
   def upload_file(self, bucket, path, file_name):
     with open(path, "rb") as f:
       encoded = base64.b64encode(f.read()).decode()
@@ -83,31 +86,3 @@ class GithubUtils:
 
   def get_bucket_link(self, bucket):
     return f'https://raw.githubusercontent.com/{self.OWNER}/{self.DATA_REPO}/refs/heads/{bucket}'
-
-  def comment_on_pr(self, comment, pr_branch, commenter="", overwrite=False, comment_marker=""):
-    pr_number = self.get_pr_number(pr_branch)
-    data = f'{{"body": "{comment}"}}'
-    github_path = f'issues/{pr_number}/comments'
-    if overwrite:
-      r = self.api_call(github_path)
-      comments = [x['id'] for x in r.json() if x['user']['login'] == commenter and (not comment_marker or comment_marker in x['body'])]
-      if comments:
-        github_path = f'issues/comments/{comments[0]}'
-        self.api_call(github_path, data=data, method=HTTPMethod.PATCH)
-        return
-
-    self.api_call(github_path, data=data, method=HTTPMethod.POST)
-
-  # upload files to github and comment them on the pr
-  def comment_images_on_pr(self, title, commenter, pr_branch, bucket, images):
-    self.upload_files(bucket, images)
-    table = [f'<details><summary>{title}</summary><table>']
-    for i,f in enumerate(images):
-      if not (i % 2):
-        table.append('<tr>')
-      table.append(f'<td><img src=\\"https://raw.githubusercontent.com/{self.OWNER}/{self.DATA_REPO}/{bucket}/{f[0]}\\"></td>')
-      if (i % 2):
-        table.append('</tr>')
-    table.append('</table></details>')
-    table = ''.join(table)
-    self.comment_on_pr(table, commenter, pr_branch)

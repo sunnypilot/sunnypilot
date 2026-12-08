@@ -102,7 +102,7 @@ def generate_model(driving_pkl: Path) -> dict:
   artifact_data = {
     "file_name": driving_pkl.name,
     "download_uri": {
-      "url": "https://gitlab.com/sunnypilot/public/docs.sunnypilot.ai/-/raw/main/",
+      "url": "",
       "sha256": tinygrad_hash
     }
   }

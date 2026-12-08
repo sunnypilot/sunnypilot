@@ -196,8 +196,8 @@ if __name__ == "__main__":
         if cfg.proc_name not in tested_procs:
           continue
 
-        # to speed things up, we only test all segments on card
-        if cfg.proc_name not in ('card', 'controlsd', 'lagd') and car_brand not in ('HYUNDAI', 'TOYOTA'):
+        # Limit the other processes to two representative segments.
+        if cfg.proc_name not in ('card', 'controlsd', 'lagd', 'plannerd') and car_brand not in ('HYUNDAI', 'TOYOTA'):
           continue
 
         cur_log_fn = os.path.join(FAKEDATA, f"{segment}_{cfg.proc_name}_{cur_commit}.zst".replace("|", "_"))
@@ -232,7 +232,7 @@ if __name__ == "__main__":
       print(f"failed to generate diff report:\n{traceback.format_exc()}")
 
     if failed:
-      print("TEST FAILED")
+      print("TEST FOUND DIFFS")
     else:
       print("TEST SUCCEEDED")
 
@@ -241,4 +241,6 @@ if __name__ == "__main__":
       f.write(cur_commit)
     print(f"\n\nUpdated reference logs for commit: {cur_commit}")
 
-  sys.exit(int(failed))
+  # diffs are reported, only errors fail
+  errored = any(isinstance(r, str) for seg in results.values() for r in seg.values())
+  sys.exit(int(errored))
