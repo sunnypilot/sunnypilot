@@ -127,8 +127,7 @@ class ControlsExt(ModelStateBase):
   def update_pidd_torque_params(self, sm: messaging.SubMaster) -> None:
     torque_params = sm['lateralTorqueParameters']
     if self.pidd is not None and sm.all_checks(['lateralTorqueParameters']) and torque_params.useParams:
-      self.pidd.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.latAccelOffsetFiltered,
-                                         torque_params.frictionCoefficientFiltered)
+      self.pidd.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.frictionCoefficientFiltered)
 
   def run_ext(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     self.update_pidd_torque_params(sm)

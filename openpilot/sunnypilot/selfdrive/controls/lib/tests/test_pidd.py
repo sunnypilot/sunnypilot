@@ -113,10 +113,10 @@ class TestPidd(OpenpilotTestCase):
   def test_live_torque_params_rescale_gains(self):
     controller = make_controller(setup_car(HYUNDAI.KIA_NIRO_EV))
     kp = list(controller.kp)
-    controller.update_torque_parameters(2 * controller.lat_accel_factor, 0.0, controller.friction)
+    controller.update_torque_parameters(2 * controller.lat_accel_factor, controller.friction)
     assert np.allclose(controller.kp, [k / 2 for k in kp])
     assert np.allclose(controller.pid._k_p[1], controller.kp)
-    controller.update_torque_parameters(0.5 * controller.offline_lat_accel_factor, 0.0, 0.0)
+    controller.update_torque_parameters(0.5 * controller.offline_lat_accel_factor, 0.0)
     assert np.allclose(controller.kp, kp)
 
   def test_torqued_learns_under_pidd(self):

@@ -52,7 +52,7 @@ class LatControlPidd(LatControl):
     self.pid = PIDController(0.0, 0.0, 0.0, pos_limit=self.steer_max, neg_limit=-self.steer_max)
     self.offline_lat_accel_factor, self.offline_friction = float(torque_params['LAT_ACCEL_FACTOR']), float(torque_params['FRICTION'])
     self.lat_accel_factor = self.friction = None
-    self.update_torque_parameters(self.offline_lat_accel_factor, 0.0, self.offline_friction)
+    self.update_torque_parameters(self.offline_lat_accel_factor, self.offline_friction)
 
     self.error_filter = FirstOrderFilter(0.0, filter_rc(1.0), dt)
     self.request_filter = FirstOrderFilter(0.0, filter_rc(3.0), dt, initialized=False)
@@ -73,14 +73,14 @@ class LatControlPidd(LatControl):
     self.delay_frames = int(np.clip(CP.steerActuatorDelay / dt + 1, 1, buffer_len))
     self.rate_span_frames = max(1, int(0.1 / dt))
 
-  def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
+  def update_torque_parameters(self, lat_accel_factor, friction):
     # a learned factor below the offline one would raise every gain
-    latAccelFactor = float(np.clip(latAccelFactor, *(r * self.offline_lat_accel_factor for r in LIVE_LAT_ACCEL_FACTOR_RANGE)))
-    friction = float(np.clip(friction, *(r * self.offline_friction for r in LIVE_FRICTION_RANGE)))
-    if (latAccelFactor, friction) == (self.lat_accel_factor, self.friction):
+    lat_accel_factor = float(np.clip(lat_accel_factor, *(ratio * self.offline_lat_accel_factor for ratio in LIVE_LAT_ACCEL_FACTOR_RANGE)))
+    friction = float(np.clip(friction, *(ratio * self.offline_friction for ratio in LIVE_FRICTION_RANGE)))
+    if (lat_accel_factor, friction) == (self.lat_accel_factor, self.friction):
       return
-    self.lat_accel_factor, self.friction = latAccelFactor, friction
-    self.kp = [kp * lat_accel_per_deg(self.VM, v) / latAccelFactor for kp, v in zip(KP_INTERP, INTERP_SPEEDS, strict=True)]
+    self.lat_accel_factor, self.friction = lat_accel_factor, friction
+    self.kp = [kp * lat_accel_per_deg(self.VM, v) / lat_accel_factor for kp, v in zip(KP_INTERP, INTERP_SPEEDS, strict=True)]
     self.pid._k_p = (INTERP_SPEEDS, self.kp)
     self.pid._k_i = (INTERP_SPEEDS, [kp / 6.0 for kp in self.kp])
     self.pid._k_d = (INTERP_SPEEDS, [kp * td for kp, td in zip(self.kp, TD_INTERP, strict=True)])
@@ -90,8 +90,9 @@ class LatControlPidd(LatControl):
     self.pid.reset()
     self.swing = self.last_error = 0.0
     self.command_slow.initialized = False
-    for f in (self.error_filter, self.error_rate_filter, self.wheel_rate_filter, self.request_rate_ref, self.break_error, self.break_rate, self.break_rate2):
-      f.x = 0.0
+    for state_filter in (self.error_filter, self.error_rate_filter, self.wheel_rate_filter, self.request_rate_ref,
+                         self.break_error, self.break_rate, self.break_rate2):
+      state_filter.x = 0.0
 
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, calibrated_pose, curvature_limited, lat_delay):
     pid_log = log.ControlsState.LateralPIDState.new_message()
