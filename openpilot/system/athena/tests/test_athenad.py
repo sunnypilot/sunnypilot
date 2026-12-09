@@ -9,6 +9,7 @@ import threading
 import queue
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
+from unittest import mock
 
 from websocket import ABNF
 from websocket._exceptions import WebSocketConnectionClosedException
@@ -45,6 +46,9 @@ def with_upload_handler(func):
       return func(*args, **kwargs)
     finally:
       end_event.set()
+      # wake the handler from its blocking queue get
+      athenad.cancelled_uploads.add('wakeup')
+      athenad.upload_queue.put_nowait(athenad.UploadItem(path='', url='', headers={}, created_at=0, id='wakeup'))
       thread.join()
   return wrapper
 
@@ -56,11 +60,8 @@ def host():
     yield f"http://{host}:{port}"
 
 class TestAthenadMethods(OpenpilotTestCase):
-  @classmethod
-  def setup_class(cls):
-    athenad.Api = MockApi  # ty: ignore[invalid-assignment]  # test double
-
   def setup_method(self):
+    self.enterContext(mock.patch.object(athenad, "Api", MockApi))
     self.default_params = {
       "DongleId": "0000000000000000",
       "GithubSshKeys": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC307aE+nuHzTAgaJhzSf5v7ZZQW9gaperjhCmyPyl4PzY7T1mDGenTlVTN7yoVFZ9UfO9oMQqo0n1OwDIiqbIFxqnhrHU0cYfj88rI85m5BEKlNu5RdaVTj1tcbaPpQc5kZEolaI1nDDjzV0lwS7jo5VYDHseiJHlik3HH1SgtdtsuamGR2T80q1SyW+5rHoMOJG73IH2553NnWuikKiuikGHUYBd00K1ilVAK2xSiMWJp55tQfZ0ecr9QjEsJ+J/efL4HqGNXhffxvypCXvbUYAFSddOwXUPo5BTKevpxMtH+2YrkpSjocWA04VnTYFiPG6U4ItKmbLOTFZtPzoez private", # noqa: E501
@@ -101,14 +102,6 @@ class TestAthenadMethods(OpenpilotTestCase):
       f.write(data)
     return fn
 
-  @staticmethod
-  def _video_clips(clip):
-    clips = object.__new__(athenad.VideoClips)
-    clips.lock = threading.Condition()
-    clips.clips = {clip.filename: clip}
-    clips.transcode_proc = None
-    return clips
-
 
   # *** test cases ***
 
@@ -120,19 +113,17 @@ class TestAthenadMethods(OpenpilotTestCase):
 
     # out of range and non-finite coordinates are rejected without touching the destination
     for latitude, longitude in [(91, 0), (0, -181), (float('nan'), 0), (0, float('inf'))]:
-      assert set_destination(latitude, longitude)["success"] == 0, (latitude, longitude)
+      with self.assertRaises(TypeError):
+        set_destination(latitude, longitude)
       assert self.params.get("NavDestination") == destination
 
     assert dispatcher["clearNavDestination"]() == {"success": 1}
     assert dispatcher["clearNavDestination"]() == {"success": 1}
     assert self.params.get("NavDestination") is None
 
-  def test_echo(self):
-    assert dispatcher["echo"]("bob") == "bob"
-
   def test_get_message(self):
     with self.assertRaises(TimeoutError) as _:
-      dispatcher["getMessage"]("controlsState")
+      dispatcher["getMessage"]("controlsState", timeout=100)
 
     end_event = multiprocessing.Event()
 
@@ -196,7 +187,7 @@ class TestAthenadMethods(OpenpilotTestCase):
 
   def test_video_clip_hardware_encoder(self, mocker):
     clip = athenad.VideoClips.Clip("route", "fcamera.hevc", 10, 130, 2, 4, "clip.mp4", 123)
-    clips = self._video_clips(clip)
+    clips = athenad.VideoClips()
     process = mocker.Mock(stdin=None, returncode=0)
     process.poll.return_value = 0
     popen = mocker.patch("openpilot.system.athena.athenad.subprocess.Popen", return_value=process)
@@ -210,11 +201,10 @@ class TestAthenadMethods(OpenpilotTestCase):
       "--bitrate", "2000000", "--speedup", "4", "--metadata", metadata, "--", "segment0", "segment1",
     ]
     assert popen.call_args.kwargs["stdin"] == athenad.subprocess.DEVNULL
-    assert clips.transcode_proc is None
 
   def test_video_clip_hardware_encoder_failure(self, mocker):
     clip = athenad.VideoClips.Clip("route", "fcamera.hevc", 0, 60, 1, 1, "clip.mp4", 123)
-    clips = self._video_clips(clip)
+    clips = athenad.VideoClips()
     process = mocker.Mock(stdin=None, returncode=1)
     process.poll.return_value = 1
     mocker.patch("openpilot.system.athena.athenad.subprocess.Popen", return_value=process)
@@ -222,11 +212,10 @@ class TestAthenadMethods(OpenpilotTestCase):
 
     with self.assertRaisesRegex(RuntimeError, "clip encoder exited with code 1"):
       clips._encode(clip, ["segment"], "output.mp4", 0, 60)
-    assert clips.transcode_proc is None
 
   def test_video_clip_software_fallback(self, mocker):
     clip = athenad.VideoClips.Clip("route", "fcamera.hevc", 10, 30, 3, 2, "clip.mp4", 123)
-    clips = self._video_clips(clip)
+    clips = athenad.VideoClips()
     stdin = mocker.Mock()
     process = mocker.Mock(stdin=stdin, returncode=0)
     process.poll.return_value = 0
@@ -243,6 +232,57 @@ class TestAthenadMethods(OpenpilotTestCase):
     writes = [call.args[0] for call in stdin.write.call_args_list]
     assert "file 'file:segment'\\''0'\n" in writes[1]
     assert writes[-1].startswith("file 'file:segment1'")
+
+  def test_video_clip_queue(self, mocker):
+    def encode(self, clip, inputs, output_path, start_time, duration):
+      with open(output_path, "w") as f:
+        f.write(clip.filename)
+    mocker.patch.object(athenad.VideoClips, "_encode", encode)
+    clips = athenad.VideoClips()
+    for filename in ("a.mp4", "b.mp4"):
+      clips.createClip("0000000000000000|2021-03-29--13-32-47", 0, 60, {"camera": "fcamera.hevc", "filename": filename, "bitrate": 1, "speedup": 1})
+    clips.deleteClip("b.mp4")
+    assert [clip.filename for clip in clips._requests()] == ["a.mp4"]
+
+    # requests survive the process that made them
+    worker = athenad.fork(clips.worker)
+    try:
+      with Timeout(5, "clip not encoded"):
+        while clips._requests():
+          time.sleep(0.01)
+    finally:
+      worker.kill()
+    assert sorted(os.listdir(clips.clip_path)) == [".queue", "a.mp4"]
+
+  def test_video_clip_replaced_while_encoding(self, mocker):
+    class Done(BaseException):
+      pass
+    clips = athenad.VideoClips()
+    route = "0000000000000000|2021-03-29--13-32-47"
+    def encode(self, clip, inputs, output_path, start_time, duration):
+      if clip.source_end_time == 120:
+        raise Done  # the worker moved on to the replacement
+      clips.createClip(route, 0, 120, {"camera": "fcamera.hevc", "filename": "a.mp4", "bitrate": 1, "speedup": 1})
+      with open(output_path, "w") as f:
+        f.write("stale")
+    mocker.patch.object(athenad.VideoClips, "_encode", encode)
+    mocker.patch.object(athenad, "die_with_parent")
+    mocker.patch.object(athenad.time, "sleep", side_effect=Done)  # or the queue went idle
+    clips.createClip(route, 0, 60, {"camera": "fcamera.hevc", "filename": "a.mp4", "bitrate": 1, "speedup": 1})
+    with self.assertRaises(Done):
+      clips.worker()
+    assert not os.path.exists(os.path.join(clips.clip_path, "a.mp4"))
+    assert [clip.source_end_time for clip in clips._requests()] == [120]
+
+  def test_upload_cb_rechecks_stale_metered(self, mocker):
+    sm = mocker.MagicMock(recv_time={'deviceState': 0})
+    sm['deviceState'].networkMetered = True  # lags a switch to wifi
+    item = athenad.UploadItem(path="qlog", url="http://localhost", headers={}, created_at=0, id='0' * 40)
+    mocker.patch.object(athenad, "network_metered", return_value=False)
+    athenad.cb(sm, item, 0, 10, 5)
+    mocker.patch.object(athenad, "network_metered", return_value=True)
+    with self.assertRaises(athenad.AbortTransferException):
+      athenad.cb(sm, item, 0, 10, 5)
 
   def test_strip_extension(self):
     # any requested log file with an invalid extension won't return as existing
@@ -303,7 +343,7 @@ class TestAthenadMethods(OpenpilotTestCase):
     time.sleep(0.1)
 
     # TODO: verify that upload actually succeeded
-    # TODO: also check that end_event and metered network raises AbortTransferException
+    # TODO: also check that metered network raises AbortTransferException
     assert athenad.upload_queue.qsize() == 0
 
   @parameterized.expand([(500,True), (412,False)], names=("status", "retry"))
@@ -348,11 +388,10 @@ class TestAthenadMethods(OpenpilotTestCase):
   @with_upload_handler
   def test_cancel_upload(self):
     item = athenad.UploadItem(path="qlog.zst", url="http://localhost:44444/qlog.zst", headers={},
-                              created_at=int(time.time()*1000), id='id', allow_cellular=True)  # noqa: TID251
+                              created_at=int(time.time()*1000), id='0' * 40, allow_cellular=True)  # noqa: TID251
     athenad.upload_queue.put_nowait(item)
-    dispatcher["cancelUpload"](item.id)
-
-    assert item.id in athenad.cancelled_uploads
+    assert dispatcher["cancelUpload"](item.id) == {"success": 1}
+    assert self.params.get("AthenadUploadQueue") == []
 
     self._wait_for_upload()
     time.sleep(0.1)
@@ -370,10 +409,12 @@ class TestAthenadMethods(OpenpilotTestCase):
     item = athenad.UploadItem(path=fn, url="http://localhost:44444/qlog.zst", headers={}, created_at=ts, id='', allow_cellular=True)
 
     athenad.upload_queue.put_nowait(item)
+    athenad.UploadQueueCache.cache(athenad.upload_queue)
     self._wait_for_upload()
     time.sleep(0.1)
 
     assert athenad.upload_queue.qsize() == 0
+    assert self.params.get("AthenadUploadQueue") == []  # not restored by the next session
 
   def test_list_upload_queue_empty(self):
     items = dispatcher["listUploadQueue"]()
@@ -448,8 +489,6 @@ class TestAthenadMethods(OpenpilotTestCase):
     assert asdict(athenad.upload_queue.queue[-1]) == asdict(item1)
 
   def test_start_local_proxy(self, mock_create_connection, mocker):
-    end_event = threading.Event()
-
     ws_recv = queue.Queue()
     ws_send = queue.Queue()
     mock_ws = MockWebsocket(ws_recv, ws_send)
@@ -461,7 +500,7 @@ class TestAthenadMethods(OpenpilotTestCase):
     socket_thread = threading.Thread(target=echo_socket.run)
     socket_thread.start()
 
-    athenad.startLocalProxy(end_event, 'ws://localhost:1234', port)
+    athenad.startLocalProxy('ws://localhost:1234', port)
 
     ws_recv.put_nowait(b'ping')
     try:
@@ -488,16 +527,19 @@ class TestAthenadMethods(OpenpilotTestCase):
       assert isinstance(resp[k], str), f"{k} is not a string"
       assert len(resp[k]) > 0, f"{k} has no value"
 
-  def test_jsonrpc_handler(self):
+  def test_jsonrpc_handler(self, mocker):
+    # private queues, so the shutdown wakeup below can't leak into other tests
+    for q in ('recv_queue', 'send_queue', 'log_recv_queue'):
+      mocker.patch.object(athenad, q, type(getattr(athenad, q))())
     end_event = threading.Event()
     thread = threading.Thread(target=athenad.jsonrpc_handler, args=(end_event,))
     thread.daemon = True
     thread.start()
     try:
       # with params
-      athenad.recv_queue.put_nowait(json.dumps({"method": "echo", "params": ["hello"], "jsonrpc": "2.0", "id": 0}))
+      athenad.recv_queue.put_nowait(json.dumps({"method": "cancelUpload", "params": ["0" * 40], "jsonrpc": "2.0", "id": 0}))
       _, _, resp = athenad.send_queue.get(timeout=3)
-      assert json.loads(resp) == {'result': 'hello', 'id': 0, 'jsonrpc': '2.0'}
+      assert json.loads(resp) == {'result': {'success': 0, 'error': 'not found'}, 'id': 0, 'jsonrpc': '2.0'}
       # without params
       athenad.recv_queue.put_nowait(json.dumps({"method": "getNetworkType", "jsonrpc": "2.0", "id": 0}))
       _, _, resp = athenad.send_queue.get(timeout=3)
@@ -508,6 +550,8 @@ class TestAthenadMethods(OpenpilotTestCase):
       assert json.loads(resp) == {'result': {'success': 1}, 'id': 0, 'jsonrpc': '2.0'}
     finally:
       end_event.set()
+      # wake the handler from its blocking queue get
+      athenad.recv_queue.put_nowait(json.dumps({'result': None, 'id': 0, 'jsonrpc': '2.0'}))
       thread.join()
 
   def test_get_logs_to_send_sorted(self):

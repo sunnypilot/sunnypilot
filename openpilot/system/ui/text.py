@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import re
 import sys
-import pyray as rl
+import raylib_nb as rl
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.application import BIG_UI, gui_app
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
@@ -36,7 +36,7 @@ def wrap_text(text, font_size, max_width):
       if lines:
         lines.append("")
       continue
-    indent = re.match(r"^\s*", paragraph).group()
+    indent = paragraph[:len(paragraph) - len(paragraph.lstrip())]
     current_line = indent
     words = re.split(r"(\s+|-)", paragraph[len(indent):])
     while len(words):

@@ -45,7 +45,7 @@ jobs:
       with:
         timeout_minutes: 2
         max_attempts: 3
-        command: git lfs pull
+        command: ./lfs.py pull
     - name: Build devel
       timeout-minutes: 3
       run: TARGET_DIR=$STRIPPED_DIR tools/release/build_stripped.sh
@@ -102,7 +102,7 @@ jobs:
         key: scons-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
         restore-keys: scons-${{ runner.os }}-${{ github.job }}-
     - name: Building openpilot
-      run: scons
+      run: tools/op.sh build
 
   static_analysis:
     name: static analysis
@@ -140,7 +140,7 @@ jobs:
         key: scons-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
         restore-keys: scons-${{ runner.os }}-${{ github.job }}-
     - name: Build openpilot
-      run: scons
+      run: tools/op.sh build
     - name: Run unit tests
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 2 || 999 }}
       env:
@@ -176,7 +176,7 @@ jobs:
       run: cat openpilot/selfdrive/test/process_replay/diff.txt
     - name: Print diff report
       if: always()
-      run: cat openpilot/selfdrive/test/process_replay/diff_report.txt
+      run: jq -r '.summary, .body' openpilot/selfdrive/test/process_replay/diff_report.json
     - uses: actions/upload-artifact@v7
       if: always()
       continue-on-error: true
@@ -189,7 +189,7 @@ jobs:
       continue-on-error: true
       with:
         name: diff_report_${{ github.event.number }}
-        path: openpilot/selfdrive/test/process_replay/diff_report.txt
+        path: openpilot/selfdrive/test/process_replay/diff_report.json
     - name: Checkout ci-artifacts
       if: github.repository == 'sunnypilot/sunnypilot' && github.ref == 'refs/heads/master'
       uses: actions/checkout@v7
