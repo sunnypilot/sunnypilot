@@ -199,18 +199,22 @@ jobs:
           rm -f openpilot/sunnypilot/modeld*/models/*.onnx*
           find openpilot/third_party/ -name '*x86*' -exec rm -r {} +
           find openpilot/third_party/ -name '*Darwin*' -exec rm -r {} +
+          rm -rf tinygrad_repo/test
+          SIZE_MB=$(du -sm . | cut -f1)
+          echo "release tree: ${SIZE_MB} MB"
+          [ "$SIZE_MB" -le 600 ] || { echo "::error::release tree is ${SIZE_MB} MB, over the 600 MB limit"; du -sm ./* ./*/* | sort -rn | head -20; exit 1; }
           cd -
 
-      - name: 'Tar.gz files'
+      - name: 'Tar files'
         run: |
-          tar czf prebuilt.tar.gz -C ${{ env.BUILD_DIR }} .
-          ls -la prebuilt.tar.gz
+          tar -I 'zstd -T0' -cf prebuilt.tar.zst -C ${{ env.BUILD_DIR }} .
+          ls -la prebuilt.tar.zst
 
       - name: 'Upload Artifact'
         uses: actions/upload-artifact@v4
         with:
           name: prebuilt
-          path: prebuilt.tar.gz
+          path: prebuilt.tar.zst
           compression-level: 0
 
   prepare_chestnut:
@@ -260,10 +264,9 @@ jobs:
           fi
 
           echo "No matching model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=big
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=big 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
@@ -345,10 +348,9 @@ jobs:
           fi
 
           echo "No matching model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=small
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=small 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
@@ -430,10 +432,9 @@ jobs:
           fi
 
           echo "No matching DM model on HF — dispatching build"
-          gh workflow run build-default-models.yaml --ref "$REF" -f target=dm
-          sleep 10
-
-          BUILD_RUN_ID=$(gh run list --workflow build-default-models.yaml --branch "$REF" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # the other prepare jobs dispatch the same workflow at the same time: take this dispatch's own run id
+          BUILD_RUN_ID=$(gh workflow run build-default-models.yaml --ref "$REF" -f target=dm 2>&1 | grep -oE 'actions/runs/[0-9]+' | grep -oE '[0-9]+$' | tail -1)
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::gh workflow run returned no run id"; exit 1; }
           echo "Dispatched build run: $BUILD_RUN_ID"
 
           echo "Waiting for build run to complete..."
@@ -499,7 +500,7 @@ jobs:
       - name: Untar prebuilt
         run: |
           mkdir -p ${{ env.OUTPUT_DIR }}
-          tar xzf prebuilt.tar.gz -C ${{ env.OUTPUT_DIR }}
+          tar -I zstd -xf prebuilt.tar.zst -C ${{ env.OUTPUT_DIR }}
 
       - name: Download models from HF
         uses: ./.github/workflows/download-hf-model
@@ -569,7 +570,7 @@ jobs:
       - name: Untar prebuilt
         run: |
           mkdir -p ${{ env.OUTPUT_DIR }}
-          tar xzf prebuilt.tar.gz -C ${{ env.OUTPUT_DIR }}
+          tar -I zstd -xf prebuilt.tar.zst -C ${{ env.OUTPUT_DIR }}
 
       - name: Download models from HF
         uses: ./.github/workflows/download-hf-model
