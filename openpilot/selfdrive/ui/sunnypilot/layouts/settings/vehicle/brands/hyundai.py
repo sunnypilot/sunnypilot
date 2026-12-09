@@ -29,13 +29,13 @@ class HyundaiSettings(BrandSettings):
       self.alpha_long_available = ui_state.CP.alphaLongitudinalAvailable
 
     long_enabled = ui_state.has_longitudinal_control
-    desc = tr("Accelerates and brakes the way your car's own cruise control does.")
+    description = tr("Accelerates and brakes the way your car's own cruise control does.")
     if not ui_state.is_offroad():
-      desc = tr("This feature is unavailable while the car is onroad.")
+      description = tr("This feature is unavailable while the car is onroad.")
     elif not long_enabled:
-      desc = tr("This feature is unavailable because sunnypilot Longitudinal Control (Alpha) is not enabled.")
+      description = tr("This feature is unavailable because sunnypilot Longitudinal Control (Alpha) is not enabled.")
 
     self.longitudinal_tuning_item.action_item.set_enabled(ui_state.is_offroad() and long_enabled)
-    self.longitudinal_tuning_item.set_description(desc)
+    self.longitudinal_tuning_item.set_description(description)
     self.longitudinal_tuning_item.show_description(True)
     self.longitudinal_tuning_item.set_visible(self.alpha_long_available)
