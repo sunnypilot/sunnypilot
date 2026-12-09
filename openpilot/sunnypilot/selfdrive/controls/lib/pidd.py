@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import math
 import numpy as np
 from collections import deque
+from types import SimpleNamespace
 
 from opendbc.car.interfaces import get_torque_params
 from opendbc.car.vehicle_model import VehicleModel
@@ -15,6 +16,7 @@ from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.pid import PIDController
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
+from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_ext_override import LatControlTorqueExtOverride
 
 # gains are in lateral acceleration, scaled to torque per degree by each car's vehicle model and latAccelFactor
 PIDD_VERSION = 2.0
@@ -51,7 +53,9 @@ class LatControlPidd(LatControl):
     self.VM = VehicleModel(CP)
     self.pid = PIDController(0.0, 0.0, 0.0, pos_limit=self.steer_max, neg_limit=-self.steer_max)
     self.offline_lat_accel_factor, self.offline_friction = float(torque_params['LAT_ACCEL_FACTOR']), float(torque_params['FRICTION'])
-    self.lat_accel_factor = self.friction = None
+    self.lat_accel_factor = self.friction = 0.0
+    self.torque_override = LatControlTorqueExtOverride(CP)
+    self.override_params = SimpleNamespace(latAccelFactor=0.0, friction=0.0)
     self.update_torque_parameters(self.offline_lat_accel_factor, self.offline_friction)
 
     self.error_filter = FirstOrderFilter(0.0, filter_rc(1.0), dt)
@@ -75,8 +79,10 @@ class LatControlPidd(LatControl):
 
   def update_torque_parameters(self, lat_accel_factor, friction):
     # a learned factor below the offline one would raise every gain
-    lat_accel_factor = float(np.clip(lat_accel_factor, *(ratio * self.offline_lat_accel_factor for ratio in LIVE_LAT_ACCEL_FACTOR_RANGE)))
-    friction = float(np.clip(friction, *(ratio * self.offline_friction for ratio in LIVE_FRICTION_RANGE)))
+    lower_ratio, upper_ratio = LIVE_LAT_ACCEL_FACTOR_RANGE
+    lat_accel_factor = float(np.clip(lat_accel_factor, lower_ratio * self.offline_lat_accel_factor, upper_ratio * self.offline_lat_accel_factor))
+    lower_ratio, upper_ratio = LIVE_FRICTION_RANGE
+    friction = float(np.clip(friction, lower_ratio * self.offline_friction, upper_ratio * self.offline_friction))
     if (lat_accel_factor, friction) == (self.lat_accel_factor, self.friction):
       return
     self.lat_accel_factor, self.friction = lat_accel_factor, friction
@@ -98,6 +104,8 @@ class LatControlPidd(LatControl):
     pid_log = log.ControlsState.LateralPIDState.new_message()
     pid_log.steeringAngleDeg = float(CS.steeringAngleDeg)
     pid_log.steeringRateDeg = float(CS.steeringRateDeg)
+    if self.torque_override.update_override_torque_params(self.override_params):
+      self.update_torque_parameters(self.override_params.latAccelFactor, self.override_params.friction)
 
     high_speed = float(np.interp(CS.vEgo, HIGH_SPEED_BP, [0.0, 1.0]))
     angle_steers_des_no_offset = self.request_filter.update(math.degrees(VM.get_steer_from_curvature(-desired_curvature, CS.vEgo, params.roll)))

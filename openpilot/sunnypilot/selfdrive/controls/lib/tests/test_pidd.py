@@ -6,9 +6,9 @@ See the LICENSE.md file in the root directory for more details.
 """
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
-import pytest
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.honda.values import CAR as HONDA
@@ -44,6 +44,11 @@ def make_controller(CI):
   return LatControlPidd(CI.CP.as_reader(), convert_to_capnp(CI.CP_SP).as_reader(), CI, DT_CTRL)
 
 
+def build_in_controlsd(params, CI):
+  ext = cast(ControlsExt, SimpleNamespace(params=params, CP=CI.CP.as_reader(), CP_SP=convert_to_capnp(CI.CP_SP).as_reader()))
+  return ControlsExt.initialize_lateral_control(ext, None, CI, DT_CTRL)
+
+
 def drive(controller, CS, VM, angles, curvature=0.0):
   params = log.VehicleParameters.new_message()
   pose = Pose.from_device_motion(generate_deviceMotion().deviceMotion)
@@ -60,6 +65,11 @@ class TestPidd(OpenpilotTestCase):
     for car_name in (HONDA.HONDA_CIVIC, TOYOTA.TOYOTA_RAV4, HYUNDAI.KIA_NIRO_EV):
       assert setup_car(car_name).CP.lateralTuning.which() == 'pid'
 
+  def test_toyota_steer_rate_unchanged(self):
+    CI = setup_car(TOYOTA.TOYOTA_RAV4_TSS2)
+    assert CI.CP.lateralTuning.which() == 'pid'
+    assert CI.CC.params.STEER_DELTA_UP == 15
+
   def test_needs_enforce_torque(self):
     self.params.remove("EnforceTorqueControl")
     assert setup_car(HYUNDAI.KIA_NIRO_EV).CP.lateralTuning.which() == 'torque'
@@ -71,16 +81,14 @@ class TestPidd(OpenpilotTestCase):
 
   def test_controlsd_builds_it(self):
     CI = setup_car(HYUNDAI.KIA_NIRO_EV)
-    ext = SimpleNamespace(params=self.params, CP=CI.CP.as_reader(), CP_SP=convert_to_capnp(CI.CP_SP).as_reader())
-    assert isinstance(ControlsExt.initialize_lateral_control(ext, None, CI, DT_CTRL), LatControlPidd)
+    assert isinstance(build_in_controlsd(self.params, CI), LatControlPidd)
 
   def test_selection_follows_car_params(self):
     # params changing after card picked pidd must not leave controlsd with a pid that has no gains
     CI = setup_car(HYUNDAI.KIA_NIRO_EV)
     self.params.remove("EnforceTorqueControl")
     self.params.put("TorqueControlTune", 1.0, block=True)
-    ext = SimpleNamespace(params=self.params, CP=CI.CP.as_reader(), CP_SP=convert_to_capnp(CI.CP_SP).as_reader())
-    assert isinstance(ControlsExt.initialize_lateral_control(ext, None, CI, DT_CTRL), LatControlPidd)
+    assert isinstance(build_in_controlsd(self.params, CI), LatControlPidd)
 
   def test_damps_wheel_swing(self):
     CI = setup_car(HONDA.HONDA_CIVIC)
@@ -119,9 +127,21 @@ class TestPidd(OpenpilotTestCase):
     controller.update_torque_parameters(0.5 * controller.offline_lat_accel_factor, 0.0)
     assert np.allclose(controller.kp, kp)
 
+  def test_manual_torque_override(self):
+    offline = get_torque_params()[HYUNDAI.KIA_NIRO_EV]
+    factor, friction = 1.5 * offline['LAT_ACCEL_FACTOR'], 1.5 * offline['FRICTION']
+    self.params.put_bool("TorqueParamsOverrideEnabled", True, block=True)
+    self.params.put("TorqueParamsOverrideLatAccelFactor", factor, block=True)
+    self.params.put("TorqueParamsOverrideFriction", friction, block=True)
+    CI = setup_car(HYUNDAI.KIA_NIRO_EV)
+    controller = make_controller(CI)
+    drive(controller, car.CarState.new_message(vEgo=8.0), VehicleModel(CI.CP), [0.0])
+    self.assertAlmostEqual(controller.lat_accel_factor, factor, places=5)
+    self.assertAlmostEqual(controller.friction, friction, places=5)
+
   def test_torqued_learns_under_pidd(self):
     estimator = TorqueEstimator(setup_car(HYUNDAI.KIA_NIRO_EV).CP.as_reader())
     offline = get_torque_params()[HYUNDAI.KIA_NIRO_EV]
-    assert estimator.offline_latAccelFactor == pytest.approx(offline['LAT_ACCEL_FACTOR'])
-    assert estimator.offline_friction == pytest.approx(offline['FRICTION'])
+    self.assertAlmostEqual(estimator.offline_latAccelFactor, offline['LAT_ACCEL_FACTOR'], places=5)
+    self.assertAlmostEqual(estimator.offline_friction, offline['FRICTION'], places=5)
     assert estimator.max_lataccel_factor > estimator.min_lataccel_factor
