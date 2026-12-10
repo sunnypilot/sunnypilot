@@ -75,6 +75,13 @@ CCNC_PORT_SUPPORTED: dict[str, tuple[str, set[bytes]]] = {
     b'\xf1\x00DL3 MFC  AT USA LHD 1.00 1.04 99210-L2500 240117',
     b'\xf1\x00DL3_ RDR -----      1.00 1.01 99110-L2500         ',
   }),
+  "HYUNDAI_IONIQ_5_N": ("Hyundai Ioniq 5 N 2024-25", {
+    b'\xf1\x00NE1NMFC  AT KOR LHD 1.00 1.00 99211-NI010 240712',
+    b'\xf1\x00NE1NMFC  AT KOR LHD 1.00 1.04 99211-NI000 231219',
+    b'\xf1\x00NE1NMFC  AT USA LHD 1.00 1.00 99211-NI110 250404',
+    b'\xf1\x00NE1NMFC  AT USA LHD 1.00 1.04 99211-NI000 231219',
+    b'\xf1\x00NE1N RDR -----      1.00 1.00 99110-NI000         ',
+  }),
 }
 
 
