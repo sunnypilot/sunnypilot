@@ -4,12 +4,13 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import subprocess
 from collections.abc import Callable
 
 import pyray as rl
 from openpilot.common.qrcode import make_texture
-from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
@@ -18,6 +19,7 @@ from openpilot.system.ui.widgets.label import Label
 
 CCNC_PORT_EOL_URL = "https://community.sunnypilot.ai/t/ccnc-port-non-hda2-hda2-supported-vehicles-features/1064/337?u=sunnyhaibin"
 SWITCH_BRANCH = "staging"
+READ_SECONDS = 10
 
 # Merged into master and built into staging. Keyed on ccnc-port platform names, which never change; the FW is the
 # camera and radar FW master also lists, so a car whose FW master lacks is not sent to a branch that won't recognize it.
@@ -96,6 +98,24 @@ def supported_car_name() -> str | None:
   return name
 
 
+class ReadDelay:
+  # counts from the first frame drawn with the screen on, so the notice is seen for the whole delay
+  def __init__(self):
+    self._start: float | None = None
+
+  def tick(self):
+    if self._start is None and device.awake:
+      self._start = rl.get_time()
+
+  def remaining(self) -> int:
+    if self._start is None:
+      return READ_SECONDS
+    return max(0, math.ceil(READ_SECONDS - (rl.get_time() - self._start)))
+
+  def done(self) -> bool:
+    return self.remaining() == 0
+
+
 class CcncPortEolGate:
   # The ack param clears on boot and on every offroad transition, so the notice is shown again after each drive.
   def __init__(self, main: Widget, notice_cls: Callable[[Callable[[], None], Callable[[], None], str | None], Widget]):
@@ -142,12 +162,22 @@ class CcncPortEolNotice(Widget):
                       text_alignment=TextAlignment.LEFT, text_alignment_vertical=TextAlignmentVertical.TOP)
     self._desc = Label(desc, font_size=55, font_weight=FontWeight.MEDIUM,
                        text_alignment=TextAlignment.LEFT, text_alignment_vertical=TextAlignmentVertical.TOP)
-    self._ack_btn = Button(tr("Not now") if car_name else tr("I understand"),
+    self._delay = ReadDelay()
+    ack_text = tr("Not now") if car_name else tr("I understand")
+    switch_text = tr("Switch to staging")
+    self._ack_btn = Button(lambda: self._countdown(ack_text),
                            button_style=ButtonStyle.NORMAL if car_name else ButtonStyle.PRIMARY, click_callback=on_ack)
-    self._switch_btn = Button(tr("Switch to staging"), button_style=ButtonStyle.PRIMARY, click_callback=on_switch)
+    self._switch_btn = Button(lambda: self._countdown(switch_text), button_style=ButtonStyle.PRIMARY, click_callback=on_switch)
+    self._ack_btn.set_enabled(self._delay.done)
+    self._switch_btn.set_enabled(self._delay.done)
     self._qr_texture = make_texture(CCNC_PORT_EOL_URL)
 
+  def _countdown(self, text: str) -> str:
+    remaining = self._delay.remaining()
+    return f"{text} ({remaining})" if remaining else text
+
   def _render(self, rect: rl.Rectangle):
+    self._delay.tick()
     rl.draw_rectangle_rec(rect, rl.BLACK)
 
     qr_size = 560

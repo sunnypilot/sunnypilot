@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pyray as rl
 from openpilot.selfdrive.ui.mici.layouts.onboarding import QRCodeWidget
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
-from openpilot.selfdrive.ui.sunnypilot.layouts.ccnc_port_eol import CCNC_PORT_EOL_URL
+from openpilot.selfdrive.ui.sunnypilot.layouts.ccnc_port_eol import CCNC_PORT_EOL_URL, ReadDelay
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.mici_setup import GreyBigButton
 from openpilot.system.ui.widgets.scroller import Scroller
@@ -18,6 +18,7 @@ from openpilot.system.ui.widgets.scroller import Scroller
 class MiciCcncPortEolNotice(Scroller):
   def __init__(self, on_ack: Callable[[], None], on_switch: Callable[[], None], car_name: str | None):
     super().__init__()
+    self._delay = ReadDelay()
     check = gui_app.texture("icons_mici/setup/driver_monitoring/dm_check.png", 64, 64)
     if car_name:
       self._scroller.add_widgets([
@@ -26,10 +27,10 @@ class MiciCcncPortEolNotice(Scroller):
         GreyBigButton(car_name.lower(), "is supported on master"),
         GreyBigButton("", "ccnc-port is no longer updated."),
         GreyBigButton("switch to staging", "to keep getting updates"),
-        BigConfirmationCircleButton("switch to\nstaging", gui_app.texture("icons_mici/settings/device/update.png", 64, 64), on_switch),
+        self._held(BigConfirmationCircleButton("switch to\nstaging", gui_app.texture("icons_mici/settings/device/update.png", 64, 64), on_switch)),
         GreyBigButton("scan the QR code", "for details"),
         QRCodeWidget(CCNC_PORT_EOL_URL),
-        BigConfirmationCircleButton("not\nnow", check, on_ack),
+        self._held(BigConfirmationCircleButton("not\nnow", check, on_ack)),
       ])
     else:
       self._scroller.add_widgets([
@@ -38,9 +39,14 @@ class MiciCcncPortEolNotice(Scroller):
         GreyBigButton("", "ccnc-port will not receive any more functional updates. ccNC support is moving to master."),
         GreyBigButton("scan the QR code", "to see what to do"),
         QRCodeWidget(CCNC_PORT_EOL_URL),
-        BigConfirmationCircleButton("I\nunderstand", check, on_ack),
+        self._held(BigConfirmationCircleButton("I\nunderstand", check, on_ack)),
       ])
 
+  def _held(self, button: BigConfirmationCircleButton) -> BigConfirmationCircleButton:
+    button.set_enabled(self._delay.done)
+    return button
+
   def _render(self, _):
+    self._delay.tick()
     rl.draw_rectangle_rec(self._rect, rl.BLACK)
     super()._render(_)
