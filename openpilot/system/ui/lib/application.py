@@ -482,6 +482,12 @@ class GuiApplication(GuiApplicationExt):
     """Load and resize an image, storing it for later automatic unloading."""
     image = rl.load_image(image_path)
 
+    # a missing, truncated or un-fetched (LFS pointer) file loads as 0x0, which divides by zero below
+    if image.width <= 0 or image.height <= 0:
+      cloudlog.error(f"invalid image {image_path}: {image.width}x{image.height}")
+      rl.unload_image(image)
+      image = rl.gen_image_color(1, 1, rl.BLANK)
+
     if alpha_premultiply:
       rl.image_alpha_premultiply(image)
 
