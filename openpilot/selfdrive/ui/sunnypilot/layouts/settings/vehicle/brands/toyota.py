@@ -11,7 +11,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
-from opendbc.car.toyota.values import CAR, ToyotaFlags
+from opendbc.car.toyota.values import ToyotaFlags
 
 
 ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibility.")
@@ -31,7 +31,7 @@ DESCRIPTIONS = {
   ),
   'enhanced_bsm': tr_noop(
     'sunnypilot will poll the blind spot monitor diagnostics directly from the radar. Use this on vehicles whose blind spot monitors ' +
-    'do not report blind spot status over the standard CAN signals. This is an alpha feature. Use at your own risk.'
+    'do not report blind spot status over the standard CAN signals. Active above about 7 mph. This is an alpha feature. Use at your own risk.'
   ),
   'tss2_smooth': tr_noop(
     'Enable smoother longitudinal control for TSS2 vehicles. ' +
@@ -202,7 +202,7 @@ class ToyotaSettings(BrandSettings):
       bsm_desc = tr(DESCRIPTIONS["enhanced_bsm"])
       if not bsm_available:
         bsm_desc = "<b>" + tr(BSM_UNAVAILABLE) + "</b>\n\n" + bsm_desc
-      elif ui_state.CP.carFingerprint == CAR.TOYOTA_PRIUS_TSS2:
+      elif not ui_state.CP.flags & ToyotaFlags.HAS_BSM:
         bsm_desc = "<b>" + tr(BSM_REQUIRED) + "</b>\n\n" + bsm_desc
 
       if self.enhanced_bsm.description != bsm_desc:
