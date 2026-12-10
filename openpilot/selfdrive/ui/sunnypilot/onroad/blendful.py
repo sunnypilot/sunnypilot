@@ -10,24 +10,17 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
-from openpilot.sunnypilot.modeld_v2.blendful import LANE_WIDTH_CLIP, LOOKAHEAD_TIME, MIN_LOOKAHEAD
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.sunnypilot.modeld_v2.blendful import LANE_WIDTH_CLIP
 from openpilot.system.ui.lib.polygon import draw_polygon
-from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 BLENDFUL_COLOR = (0, 200, 255)
-FULL_BAR = 1.0
 
 
 class BlendfulRenderer:
-  def __init__(self, readout: bool = True, rect_relative: bool = False):
-    self._readout = readout
+  def __init__(self, rect_relative: bool = False):
     self._rect_relative = rect_relative
     self._center_points = np.empty((0, 2), dtype=np.float32)
     self._trust = 0.0
-    self._font = gui_app.font(FontWeight.BOLD)
-    self._pull_display = FirstOrderFilter(0.0, 0.5, DT_MDL)
-    self._trust_display = FirstOrderFilter(0.0, 0.5, DT_MDL)
     self._alpha = FirstOrderFilter(0.0, 0.3, DT_MDL)
 
   def update(self, renderer, max_idx: int, *map_args) -> None:
@@ -36,10 +29,6 @@ class BlendfulRenderer:
       self._alpha.update(float(blendful.blendfulTrust > 0.0))
       if blendful.blendfulTrust > 0.0:
         self._trust = blendful.blendfulTrust
-      if self._readout:
-        lookahead = max(ui_state.sm['carState'].vEgo * LOOKAHEAD_TIME, MIN_LOOKAHEAD)
-        self._pull_display.update(blendful.blendfulCurvature * lookahead ** 2 / 2)
-        self._trust_display.update(self._trust)
 
     left, right = renderer._lane_lines[1].raw_points, renderer._lane_lines[2].raw_points
     stds = list(ui_state.sm['modelV2'].laneLineStds)
@@ -65,31 +54,3 @@ class BlendfulRenderer:
     if self._center_points.size and self._trust > 0.05:
       points = self._center_points + (rect.x, rect.y) if self._rect_relative else self._center_points
       draw_polygon(rect, points, self._color(BLENDFUL_COLOR, np.clip(self._trust, 0.2, 1.0) * 255))
-    if self._center_points.size and self._readout:
-      self._draw_readout(rect)
-
-  def _draw_readout(self, rect: rl.Rectangle) -> None:
-    pull, trust = self._pull_display.x, self._trust_display.x
-    w, h = 190, 76
-    x, y = rect.x + (rect.width - w) / 2, rect.y + 10
-    cx, cy = x + w / 2, y + 30
-    rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.5, 12, self._color((0, 0, 0), 170))
-
-    text = f"{abs(pull) * 100:.0f}"
-    text_w = measure_text_cached(self._font, text, 44, 0).x
-    rl.draw_text_ex(self._font, text, rl.Vector2(cx - text_w / 2, cy - 24), 44, 0, self._color((255, 255, 255), 255))
-
-    active = self._color(BLENDFUL_COLOR, np.clip(abs(pull) / 0.1, 0.0, 1.0) * 255)
-    idle = self._color((255, 255, 255), 40)
-    lx, rx = x + 18, x + w - 18
-    rl.draw_triangle_fan([rl.Vector2(lx, cy), rl.Vector2(lx + 16, cy + 12), rl.Vector2(lx + 16, cy - 12)], 3, active if pull < 0 else idle)
-    rl.draw_triangle_fan([rl.Vector2(rx - 16, cy - 12), rl.Vector2(rx - 16, cy + 12), rl.Vector2(rx, cy)], 3, active if pull > 0 else idle)
-
-    bar = rl.Rectangle(x + 24, y + h - 16, w - 48, 6)
-    rl.draw_rectangle_rounded(bar, 1.0, 6, self._color((255, 255, 255), 40))
-    rl.draw_rectangle(int(cx - 1), int(bar.y - 2), 2, int(bar.height + 4), self._color((255, 255, 255), 120))
-    fill = bar.width / 2 * float(np.sqrt(np.clip(abs(pull) / FULL_BAR, 0.0, 1.0)))
-    if fill > 1:
-      fill_x = cx if pull > 0 else cx - fill
-      rl.draw_rectangle_rounded(rl.Rectangle(fill_x, bar.y, fill, bar.height), 1.0, 6,
-                                self._color(BLENDFUL_COLOR, np.clip(0.3 + 0.7 * trust, 0.0, 1.0) * 255))
