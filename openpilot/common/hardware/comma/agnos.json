@@ -1,7 +1,7 @@
 [
   {
     "name": "xbl",
-    "url": "https://commadist.azureedge.net/agnosupdate/xbl-f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729.img.xz",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/xbl-f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729.img.xz",
     "hash": "f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729",
     "hash_raw": "f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729",
     "size": 3281232,
@@ -12,7 +12,7 @@
   },
   {
     "name": "xbl_config",
-    "url": "https://commadist.azureedge.net/agnosupdate/xbl_config-758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85.img.xz",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/xbl_config-758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85.img.xz",
     "hash": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
     "hash_raw": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
     "size": 98124,
@@ -23,7 +23,7 @@
   },
   {
     "name": "abl",
-    "url": "https://commadist.azureedge.net/agnosupdate/abl-c8270604f6f868ba20c70e93d6829a8a52e2ccec0a648d195632b8002a59bb1c.img.xz",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/abl-c8270604f6f868ba20c70e93d6829a8a52e2ccec0a648d195632b8002a59bb1c.img.xz",
     "hash": "c8270604f6f868ba20c70e93d6829a8a52e2ccec0a648d195632b8002a59bb1c",
     "hash_raw": "c8270604f6f868ba20c70e93d6829a8a52e2ccec0a648d195632b8002a59bb1c",
     "size": 274432,
@@ -34,7 +34,7 @@
   },
   {
     "name": "aop",
-    "url": "https://commadist.azureedge.net/agnosupdate/aop-78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1.img.xz",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/aop-78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1.img.xz",
     "hash": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
     "hash_raw": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
     "size": 184364,
@@ -45,7 +45,7 @@
   },
   {
     "name": "devcfg",
-    "url": "https://commadist.azureedge.net/agnosupdate/devcfg-f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc.img.xz",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/devcfg-f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc.img.xz",
     "hash": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc",
     "hash_raw": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc",
     "size": 40336,
@@ -56,28 +56,28 @@
   },
   {
     "name": "boot",
-    "url": "https://commadist.azureedge.net/agnosupdate/boot-fcf2f84d9eac25c34262f34abea4415c3d6947f4537b3b7d3f2e2b7e47c785c3.img.xz",
-    "hash": "fcf2f84d9eac25c34262f34abea4415c3d6947f4537b3b7d3f2e2b7e47c785c3",
-    "hash_raw": "fcf2f84d9eac25c34262f34abea4415c3d6947f4537b3b7d3f2e2b7e47c785c3",
-    "size": 44075008,
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/boot-ed2103b051c8e26ad85f8ab0547a480e5bdf77020f75331924b2fbbbd19b7d5e.img.xz",
+    "hash": "ed2103b051c8e26ad85f8ab0547a480e5bdf77020f75331924b2fbbbd19b7d5e",
+    "hash_raw": "ed2103b051c8e26ad85f8ab0547a480e5bdf77020f75331924b2fbbbd19b7d5e",
+    "size": 44640256,
     "sparse": false,
     "full_check": true,
     "has_ab": true,
-    "ondevice_hash": "cab7a7502b1e6c99485134f9db1b46faab5f34683ff9a93dc7c0357e18e3455d"
+    "ondevice_hash": "ca80d516c0c038617822c04df346c72176ab719bf0e8227b91aed1fcd5d8d0c3"
   },
   {
     "name": "system",
-    "url": "https://commadist.azureedge.net/agnosupdate/system-51242fd7fc3802fa56777cc442110a13c671015d6bbd5438bcff7d785c74813f.img.xz",
-    "hash": "a78a1e21136f1aa8ccb8ae927e981bbb27aaa5e647548f6964493e76e8ef8e61",
-    "hash_raw": "51242fd7fc3802fa56777cc442110a13c671015d6bbd5438bcff7d785c74813f",
+    "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/system-035b1f5a8fe1c41a0c4eecaaa06b8f0c131618620c65babe250af04aabf4f011.img.xz",
+    "hash": "087171b3819a383bde6fc67b82d4c81bd3f54a66c2cef377c641e527ac325078",
+    "hash_raw": "035b1f5a8fe1c41a0c4eecaaa06b8f0c131618620c65babe250af04aabf4f011",
     "size": 2147483648,
     "sparse": true,
     "full_check": false,
     "has_ab": true,
-    "ondevice_hash": "25e8cc857e6c0e7724acf968311781a77acf9163ecf7b3b6c359d0b213da5a3e",
+    "ondevice_hash": "223332658f10a10302886ebdd99cd4ffbc3adfd2b1b7b4987764aaca14456942",
     "alt": {
-      "hash": "51242fd7fc3802fa56777cc442110a13c671015d6bbd5438bcff7d785c74813f",
-      "url": "https://commadist.azureedge.net/agnosupdate/system-51242fd7fc3802fa56777cc442110a13c671015d6bbd5438bcff7d785c74813f.img",
+      "hash": "035b1f5a8fe1c41a0c4eecaaa06b8f0c131618620c65babe250af04aabf4f011",
+      "url": "https://huggingface.co/sunnypilot/agnos/resolve/main/system-035b1f5a8fe1c41a0c4eecaaa06b8f0c131618620c65babe250af04aabf4f011.img",
       "size": 2147483648
     }
   }
