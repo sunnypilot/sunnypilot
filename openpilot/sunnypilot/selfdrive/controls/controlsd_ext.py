@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -19,6 +20,44 @@ from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import Bl
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.sunnypilot.selfdrive.controls.lib.pidd import LatControlPidd, pidd_selected
 
+PATH_CURVATURE_LOOKAHEAD_M = 15.0
+PATH_CURVATURE_MIN_SPEED = 1.0  # m/s
+
+
+def path_curvature_at_distance(model_v2, target_dist: float = PATH_CURVATURE_LOOKAHEAD_M) -> float:
+  vx = model_v2.velocity.x
+  n = len(vx)
+  if n < 2 or vx[0] < PATH_CURVATURE_MIN_SPEED:
+    return 0.0
+
+  px = model_v2.position.x
+  py = model_v2.position.y
+  oz = model_v2.orientationRate.z
+  if len(px) < n or len(py) < n or len(oz) < n:
+    return 0.0
+
+  dist = 0.0
+  prev_x = px[0]
+  prev_y = py[0]
+  for i in range(1, n):
+    cx = px[i]
+    cy = py[i]
+    seg = math.hypot(cx - prev_x, cy - prev_y)
+    next_dist = dist + seg
+    if next_dist >= target_dist:
+      alpha = (target_dist - dist) / seg if seg > 1e-6 else 0.0
+      v0 = vx[i - 1]
+      v1 = vx[i]
+      k0 = oz[i - 1] / (v0 if v0 > PATH_CURVATURE_MIN_SPEED else PATH_CURVATURE_MIN_SPEED)
+      k1 = oz[i] / (v1 if v1 > PATH_CURVATURE_MIN_SPEED else PATH_CURVATURE_MIN_SPEED)
+      return k0 + alpha * (k1 - k0)
+    dist = next_dist
+    prev_x = cx
+    prev_y = cy
+
+  v_last = vx[n - 1]
+  return oz[n - 1] / (v_last if v_last > PATH_CURVATURE_MIN_SPEED else PATH_CURVATURE_MIN_SPEED)
+
 
 class ControlsExt(ModelStateBase):
   def __init__(self, CP: structs.CarParams, params: Params):
@@ -30,6 +69,8 @@ class ControlsExt(ModelStateBase):
     self.lat_active = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
+    self._model_frame = -1
+    self._path_curvature: float = 0.0
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
@@ -114,8 +155,12 @@ class ControlsExt(ModelStateBase):
       'vTarget': icbm_src.vTarget,
     }
 
+    if sm.recv_frame['modelV2'] != self._model_frame:
+      self._model_frame = sm.recv_frame['modelV2']
+      self._path_curvature = path_curvature_at_distance(sm['modelV2'])
+
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
-                                           intelligentCruiseButtonManagement=icbm)
+                                           intelligentCruiseButtonManagement=icbm, pathCurvature=self._path_curvature)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
