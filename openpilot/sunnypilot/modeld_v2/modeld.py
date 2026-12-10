@@ -34,8 +34,8 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
-from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, get_curvature_from_plan, smooth_value
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, TurnDirection
+from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -51,7 +51,7 @@ from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.modeld_v2.steering_smoothing import lat_smooth_seconds
-from openpilot.sunnypilot.modeld_v2.turn_plan import TurnPlanConfig, blend_turn_plan, effective_lat_smooth_seconds, load_turn_plan_config
+from openpilot.sunnypilot.modeld_v2.turn_plan import SpatialTurnTracker, TurnPlanConfig, effective_lat_smooth_seconds, load_turn_plan_config
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
@@ -109,6 +109,7 @@ class ModelState(ModelStateBase):
     self.MIN_LAT_CONTROL_SPEED = 0.3
     self.PLANPLUS_CONTROL: float = 1.0
     self.turn_plan_config = TurnPlanConfig(enabled=False)
+    self.turn_tracker = SpatialTurnTracker(DT_MDL)
     self.chestnut = chestnut
 
     pkl_path = _find_driving_pkl(model_bundle)
@@ -236,9 +237,16 @@ class ModelState(ModelStateBase):
 
     return outputs
 
+  def active_lat_smooth_seconds(self, v_ego: float) -> float:
+    if self.generation is not None and self.generation >= 10:
+      return effective_lat_smooth_seconds(self.LAT_SMOOTH_SECONDS, v_ego, self.turn_plan_config)
+    return self.LAT_SMOOTH_SECONDS
+
   def get_action_from_model(self, model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
                             lat_action_t: float, long_action_t: float, v_ego: float,
-                            blendful: Callable[[float], float] | None = None) -> log.ModelDataV2.Action:
+                            blendful: Callable[[float], float] | None = None,
+                            lat_active: bool = True, actual_curvature: float = 0.0,
+                            turn_sign: float = 0.0, smooth_seconds: float | None = None) -> log.ModelDataV2.Action:
     if 'action' not in model_output:
       plan = model_output['plan'][0]
       desired_accel = get_accel_from_plan(plan[:, Plan.VELOCITY][:, 0], plan[:, Plan.ACCELERATION][:, 0], self.constants.T_IDXS,
@@ -254,10 +262,21 @@ class ModelState(ModelStateBase):
         plan = model_output['plan'][0]
         curvature_plan = (plan + (self.PLANPLUS_CONTROL - 1.0) * model_output['planplus'][0]
                           if 'planplus' in model_output and self.PLANPLUS_CONTROL != 1.0 else plan)
-        plan_curv = float(get_curvature_from_plan(curvature_plan[:, Plan.T_FROM_CURRENT_EULER][:, 2],
-                                                  curvature_plan[:, Plan.ORIENTATION_RATE][:, 2],
-                                                  self.constants.T_IDXS, v_ego, lat_action_t))
-        desired_curvature = blend_turn_plan(desired_curvature, plan_curv, v_ego, self.turn_plan_config)
+        desired_curvature, pre_accel = self.turn_tracker.update(
+          curvature_plan[:, Plan.POSITION],
+          curvature_plan[:, Plan.T_FROM_CURRENT_EULER][:, 2],
+          desired_curvature,
+          actual_curvature,
+          v_ego,
+          lat_action_t,
+          self.turn_plan_config,
+          active=lat_active,
+          turn_sign=turn_sign,
+        )
+        if pre_accel is not None:
+          desired_accel = min(desired_accel, pre_accel)
+      else:
+        self.turn_tracker.reset()
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -266,8 +285,8 @@ class ModelState(ModelStateBase):
 
     if self.generation is not None and self.generation >= 10: # smooth curvature for post FOF models
       if v_ego > self.MIN_LAT_CONTROL_SPEED:
-        smooth_seconds = effective_lat_smooth_seconds(self.LAT_SMOOTH_SECONDS, v_ego, self.turn_plan_config)
-        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, smooth_seconds)
+        lat_tau = self.active_lat_smooth_seconds(v_ego) if smooth_seconds is None else smooth_seconds
+        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, lat_tau)
       else:
         desired_curvature = prev_action.desiredCurvature
 
@@ -446,9 +465,11 @@ def main(demo=False):
       turn_plan_cfg = load_turn_plan_config(is_angle_control)
       model.turn_plan_config = turn_plan_cfg
       model.LAT_SMOOTH_SECONDS = lat_smooth_seconds(model.BASE_LAT_SMOOTH_SECONDS, CP.steerControlType, enabled=turn_plan_cfg.enabled)
+      DH.lane_turn_controller.set_latch_enabled(turn_plan_cfg.latch_desire)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
-    lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS
+    active_lat_smooth = model.active_lat_smooth_seconds(v_ego)
+    lat_delay = model.lat_delay + active_lat_smooth
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
@@ -524,11 +545,17 @@ def main(demo=False):
       posenet_send = messaging.new_message('cameraOdometry')
       mdv2sp_send = messaging.new_message('modelDataV2SP')
 
-      if not sm['carControl'].latActive:
-        prev_action.desiredCurvature = sm['controlsState'].curvature
-      blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      lat_active = bool(sm['carControl'].latActive)
+      actual_curvature = float(sm['controlsState'].curvature)
+      if not lat_active:
+        prev_action.desiredCurvature = actual_curvature
+      turn_dir = DH.lane_turn_direction
+      turn_sign = -1.0 if turn_dir == TurnDirection.turnLeft else (1.0 if turn_dir == TurnDirection.turnRight else 0.0)
+      blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off and not model.turn_tracker.active
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled))
+                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
+                                           lat_active=lat_active, actual_curvature=actual_curvature, turn_sign=turn_sign,
+                                           smooth_seconds=active_lat_smooth)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -540,7 +567,8 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      DH.lane_turn_controller.set_latch_context(lat_active, model.turn_tracker.in_exit_half(model.turn_plan_config.unwind_frac))
+      DH.update(sm['carState'], lat_active, lane_change_prob, left_edge, right_edge)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

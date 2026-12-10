@@ -104,7 +104,7 @@ class ModelsLayoutMici(NavScroller):
       tr("smooth turns"),
       initial_state=load_turn_plan_config(True).enabled,
       toggle_callback=save_turn_plan_enabled,
-      description=tr("Smooths turns on angle-steered cars: low-speed 85% plan blend, curvature low-pass, and 20 Hz frame ramp. Updates live within 3 s."),
+      description=tr("Tracks the model path in low-speed turns on angle-steered cars with pre-slowing, smoothing, and 20 Hz ramp. Live within 3 s."),
     )
 
     self.main_items = [self.current_model_info, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
