@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.common.realtime import DT_MDL
 
-RELEASE_DEBOUNCE_FRAMES = round(0.25 / DT_MDL)
+RELEASE_DEBOUNCE_FRAMES = round(0.1 / DT_MDL)
 
 
 class StopHold:
