@@ -10,10 +10,11 @@ import time
 from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import custom
+from openpilot.common.constants import CV
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import OffsetType, Policy
 from openpilot.common.test import OpenpilotTestCase
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -145,3 +146,22 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
     assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_unlimited_map_limit_targets_130_without_offset(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_priority
+    resolver.offset_type = OffsetType.percentage
+    resolver.offset_value = 2
+
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock['carStateSP'].speedLimit = 253 * CV.KPH_TO_MS
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 145 * CV.KPH_TO_MS  # mapd's value for maxspeed=none
+    map_data.speedLimitUnlimited = True
+
+    resolver.update(120 * CV.KPH_TO_MS, sm_mock)
+
+    assert resolver.source == SpeedLimitSource.map
+    assert resolver.speed_limit_unlimited
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
+    assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 130
