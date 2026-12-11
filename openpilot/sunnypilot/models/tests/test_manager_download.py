@@ -581,15 +581,22 @@ def manifest_bundle(short_name: str, ref: str, index: int = 0, is_big: bool = Fa
   }
 
 
-def manifest_params(qcom_manifest, chestnut_manifest=None):
+def manifest_params(qcom_manifest, chestnut_manifest=None, **overrides):
+  versions = {"ModelManager_JsonVersion": 27, "ModelManager_JsonVersion_Chestnut": 28}
+  versions.update(overrides)
   values = {
-    "ModelManager_ModelsCache": qcom_manifest,
-    "ModelManager_ModelsCache_Chestnut": chestnut_manifest or {"bundles": [manifest_bundle("big", "bbb", is_big=True)]},
+    "ModelManager_ModelsCache": {**qcom_manifest, "model_url": ModelFetcher.MODEL_URL.format(versions["ModelManager_JsonVersion"])},
+    "ModelManager_ModelsCache_Chestnut": {
+      **(chestnut_manifest or {"bundles": [manifest_bundle("big", "bbb", is_big=True)]}),
+      "model_url": ModelFetcher.MODEL_URL_CHESTNUT.format(versions["ModelManager_JsonVersion_Chestnut"]),
+    },
     "ModelManager_LastSyncTime": int(time.monotonic() * 1e9),
     "ModelManager_LastSyncTime_Chestnut": int(time.monotonic() * 1e9),
+    **versions,
   }
   params = mock.MagicMock()
   params.get.side_effect = values.get
+  params.values = values
   return params
 
 
@@ -612,9 +619,29 @@ class TestModelFetcher(OpenpilotTestCase):
     assert [b.ref for b in get_cached_bundles(params, "chestnut")] == ["bbb"]
 
   def test_active_json_has_both_urls(self):
-    params = mock.MagicMock()
+    params = manifest_params({"bundles": [manifest_bundle("small", "aaa")]})
     ModelFetcher(params)
-    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.MODEL_URL, "chestnut": ModelFetcher.MODEL_URL_CHESTNUT}, block=True)
+    params.put.assert_any_call("ModelManager_ActiveJson", {
+      "qcom": ModelFetcher.MODEL_URL.format(27),
+      "chestnut": ModelFetcher.MODEL_URL_CHESTNUT.format(28),
+    }, block=True)
+
+  def test_json_version_change_refetches(self):
+    params = manifest_params({"bundles": [manifest_bundle("small", "aaa")]})
+    fetcher = ModelFetcher(params)
+    with self.refetch(fetcher, manifest_bundle("small2", "ddd")) as fetch:
+      assert [b.ref for b in fetcher.get_bundles_for_source("qcom")] == ["aaa"]
+      params.values["ModelManager_JsonVersion"] = 31
+      assert [b.ref for b in fetcher.get_bundles_for_source("qcom")] == ["ddd"]
+    fetch.assert_called_once_with("qcom")
+
+  def test_json_version_params_set_the_source_urls(self):
+    params = manifest_params({"bundles": [manifest_bundle("small", "aaa")]},
+                             ModelManager_JsonVersion=31, ModelManager_JsonVersion_Chestnut=32)
+    assert ModelFetcher(params).model_urls == {
+      "qcom": ModelFetcher.MODEL_URL.format(31),
+      "chestnut": ModelFetcher.MODEL_URL_CHESTNUT.format(32),
+    }
 
   def test_matching_caches_are_used_without_fetch(self):
     fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("small", "aaa")]}))
