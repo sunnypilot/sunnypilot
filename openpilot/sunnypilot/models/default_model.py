@@ -8,6 +8,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot import get_file_hash
 from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL, DEFAULT_BIG_MODEL
+from openpilot.common.params import Params
 from openpilot.sunnypilot.models.fetcher import ModelFetcher
 
 
@@ -72,8 +73,9 @@ def get_ref_for_name(url: str, name: str) -> str:
 
 def update_default_model_names(default_model_name: str, default_big_model_name: str):
   print("[CHANGE DEFAULT MODEL NAMES]")
-  small_ref = get_ref_for_name(ModelFetcher.MODEL_URL, default_model_name)
-  big_ref = get_ref_for_name(ModelFetcher.MODEL_URL_CHESTNUT, default_big_model_name)
+  params = Params()
+  small_ref = get_ref_for_name(ModelFetcher.model_url(params, "qcom"), default_model_name)
+  big_ref = get_ref_for_name(ModelFetcher.model_url(params, "chestnut"), default_big_model_name)
 
   with open(DEFAULT_MODEL_NAME_PATH, "w") as f:
     f.write(f'DEFAULT_MODEL = "{default_model_name}"\n')

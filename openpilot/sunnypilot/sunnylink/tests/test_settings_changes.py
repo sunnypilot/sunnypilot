@@ -203,6 +203,19 @@ class TestSpuriousOffroadGatesDropped(OpenpilotTestCase):
     assert "offroad_only" not in _flatten_rule_types(item.get("enablement"))
 
 
+class TestModelJsonVersion(OpenpilotTestCase):
+  @parameterized.expand([
+    "ModelManager_JsonVersion",
+    "ModelManager_JsonVersion_Chestnut",
+  ], names=["key"])
+  def test_model_json_version_is_remotely_configurable(self, schema, key):
+    item = _find_item(schema, key)
+    assert item is not None, f"{key} not found in schema"
+    assert item.get("widget") == "option"
+    models = next(p for p in schema["panels"] if p["id"] == "models")
+    assert models.get("remote_configurable") is True, "models panel must be remotely configurable"
+
+
 class TestNotEngagedReplacement(OpenpilotTestCase):
   @parameterized.expand([
     "AlphaLongitudinalEnabled",

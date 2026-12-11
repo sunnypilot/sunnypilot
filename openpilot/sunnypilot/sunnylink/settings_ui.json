@@ -2031,7 +2031,7 @@
       "label": "Models",
       "icon": "models",
       "order": 10,
-      "remote_configurable": false,
+      "remote_configurable": true,
       "description": "Driving model behavior and camera calibration",
       "sections": [
         {
@@ -2152,6 +2152,31 @@
                   "equals": false
                 }
               ]
+            }
+          ]
+        },
+        {
+          "id": "model_registry",
+          "title": "Model Registry",
+          "description": "Driving model list the device fetches",
+          "items": [
+            {
+              "key": "ModelManager_JsonVersion",
+              "widget": "option",
+              "title": "Model List Version",
+              "description": "Version of the small driving model list.",
+              "min": 1,
+              "max": 99,
+              "step": 1
+            },
+            {
+              "key": "ModelManager_JsonVersion_Chestnut",
+              "widget": "option",
+              "title": "Model List Version (Chestnut)",
+              "description": "Version of the chestnut driving model list.",
+              "min": 1,
+              "max": 99,
+              "step": 1
             }
           ]
         },
