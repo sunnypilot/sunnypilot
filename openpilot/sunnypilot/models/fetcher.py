@@ -104,34 +104,40 @@ class ModelCache:
       cloudlog.exception(f"Error retrieving cached model data: {str(e)}")
       return {}, True
 
-  def set(self, data: dict) -> None:
+  def set(self, data: dict, model_url: str) -> None:
     """Updates the cache with new model data"""
-    self.params.put(self._CACHE_KEY, data, block=True)
+    self.params.put(self._CACHE_KEY, {**data, "model_url": model_url}, block=True)
     self.params.put(self._LAST_SYNC_KEY, int(time.monotonic() * 1e9), block=True)
 
 
 class ModelFetcher:
   """Handles fetching and caching of model data from remote source"""
-  MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v27.json"
-  MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v28.json"
+  MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v{}.json"
+  MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v{}.json"
 
   MODEL_SOURCES = {
-    "qcom": (MODEL_URL, ""),
-    "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
+    "qcom": (MODEL_URL, "", "ModelManager_JsonVersion"),
+    "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut", "ModelManager_JsonVersion_Chestnut"),
   }
+
+  @classmethod
+  def model_url(cls, params: Params, source: str) -> str:
+    url, _, version_key = cls.MODEL_SOURCES[source]
+    return url.format(params.get(version_key))
 
   def __init__(self, params: Params):
     self.params = params
     self.model_parser = ModelParser()
     self.model_caches = {
       source: ModelCache(params, suffix=suffix)
-      for source, (_, suffix) in self.MODEL_SOURCES.items()
+      for source, (_, suffix, _) in self.MODEL_SOURCES.items()
     }
-    self._refetched: set[str] = set()
-    self.params.put("ModelManager_ActiveJson", {
-      "qcom": self.MODEL_URL,
-      "chestnut": self.MODEL_URL_CHESTNUT,
-    }, block=True)
+    self._refetched: set[tuple[str, str]] = set()
+    self.params.put("ModelManager_ActiveJson", self.model_urls, block=True)
+
+  @property
+  def model_urls(self) -> dict[str, str]:
+    return {source: self.model_url(self.params, source) for source in self.MODEL_SOURCES}
 
   @staticmethod
   def active_source(chestnut_present: bool) -> str:
@@ -141,7 +147,7 @@ class ModelFetcher:
     """Fetches fresh model data from remote and updates cache.
     Returns None on transport errors. Raises on 404 and other fatal HTTP errors.
     """
-    model_url, _ = self.MODEL_SOURCES[source]
+    model_url = self.model_url(self.params, source)
     try:
       response = requests.get(model_url, timeout=10)
 
@@ -156,7 +162,8 @@ class ModelFetcher:
       json_data = response.json()
       parsed = self.model_parser.parse_models(json_data)
       if parsed:
-        self.model_caches[source].set(json_data)
+        self.model_caches[source].set(json_data, model_url)
+        self.params.put("ModelManager_ActiveJson", self.model_urls, block=True)
         cloudlog.debug(f"Successfully updated models cache for {source}")
       return parsed
 
@@ -172,7 +179,9 @@ class ModelFetcher:
     return None
 
   @staticmethod
-  def _cache_matches_source(source: str, cached_data: dict) -> bool:
+  def _cache_matches(source: str, cached_data: dict, model_url: str) -> bool:
+    if cached_data.get("model_url") != model_url:
+      return False
     bundles = cached_data.get("bundles", [])
     if source == "chestnut":
       return any(bundle.get("is_big") is True for bundle in bundles)
@@ -183,12 +192,13 @@ class ModelFetcher:
       cloudlog.warning(f"Unknown model source: {source}")
       return []
 
+    model_url = self.model_url(self.params, source)
     cached_data, is_expired = self.model_caches[source].get()
 
     if cached_data and not is_expired:
       # a source is refetched over a mismatch at most once per process: if the fresh
       # manifest still mismatches, the URL is authoritative and the cache is trusted
-      if self._cache_matches_source(source, cached_data) or source in self._refetched:
+      if self._cache_matches(source, cached_data, model_url) or (source, model_url) in self._refetched:
         try:
           parsed = self.model_parser.parse_models(cached_data)
         except Exception:
@@ -201,7 +211,7 @@ class ModelFetcher:
           # manifest version) - do not trust it, refetch so the source is repopulated
           cloudlog.warning(f"Cached models for {source} have no valid bundles; refetching")
       else:
-        self._refetched.add(source)
+        self._refetched.add((source, model_url))
         cloudlog.warning(f"Cached models for {source} not valid; refetching once")
 
     fetched_bundles = self._fetch_and_cache_models(source)
@@ -223,7 +233,7 @@ def get_cached_bundles(params: Params, source: str) -> list[custom.ModelManagerS
   if source not in ModelFetcher.MODEL_SOURCES:
     cloudlog.warning(f"Unknown model source: {source}")
     return []
-  _, suffix = ModelFetcher.MODEL_SOURCES[source]
+  _, suffix, _ = ModelFetcher.MODEL_SOURCES[source]
   cached_data = params.get(f"ModelManager_ModelsCache{suffix}")
   if not cached_data:
     return []
