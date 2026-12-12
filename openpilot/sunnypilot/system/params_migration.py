@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import json
+from pathlib import Path
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import CAR_LIST_JSON_OUT
@@ -117,6 +118,17 @@ def _migrate_torque_control_tune(_params):
     cloudlog.exception(f"Error migrating TorqueControlTune: {e}")
 
 
+def _migrate_hyundai_longitudinal_tuning(_params):
+  # was an INT where 2 was Predictive; a BOOL reads that as off, so check the stored bytes
+  try:
+    path = Path(_params.get_param_path("HyundaiLongitudinalTuning"))
+    if path.is_file() and path.read_bytes() == b"2":
+      _params.put_bool("HyundaiLongitudinalTuning", True, block=True)
+      cloudlog.info("params_migration: HyundaiLongitudinalTuning 2 migrated to on")
+  except Exception as e:
+    cloudlog.exception(f"Error migrating HyundaiLongitudinalTuning: {e}")
+
+
 def run_migration(_params):
   # migrate OnroadScreenOffBrightness
   if _params.get("OnroadScreenOffBrightnessMigrated") != ONROAD_BRIGHTNESS_MIGRATION_VERSION:
@@ -158,3 +170,4 @@ def run_migration(_params):
   _migrate_model_bundle_slots(_params)
 
   _migrate_torque_control_tune(_params)
+  _migrate_hyundai_longitudinal_tuning(_params)
