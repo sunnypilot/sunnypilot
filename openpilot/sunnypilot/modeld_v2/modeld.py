@@ -55,6 +55,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeC
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
+BEHAVIOR_COND = float(os.getenv('BEHAVIOR_COND', '1.0'))
 
 
 def _pkl_exists(path):
@@ -172,7 +173,7 @@ class ModelState(ModelStateBase):
       np.where(inputs[desire_key] - self.prev_desire > .99, inputs[desire_key], 0)
     self.prev_desire[:] = inputs[desire_key]
 
-    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit'):
+    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit', 'behavior_cond'):
       if key in self.numpy_inputs and key in inputs:
         self.numpy_inputs[key][:] = inputs[key]
 
@@ -476,6 +477,9 @@ def main(demo=False):
 
     if 'speed_limit' in model.numpy_inputs:
       inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+
+    if 'behavior_cond' in model.numpy_inputs:
+      inputs['behavior_cond'] = np.full(model.numpy_inputs['behavior_cond'].shape, BEHAVIOR_COND, dtype=np.float32)
 
     mt1 = time.perf_counter()
     try:
