@@ -8,7 +8,7 @@ import json
 
 from openpilot.cereal import custom, messaging
 from opendbc.car.structs import car
-from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDINAL_CAR
+from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, HyundaiFlags, UNSUPPORTED_LONGITUDINAL_CAR
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
@@ -44,6 +44,7 @@ CAPABILITY_FIELDS = (
   "device_type",
   "subaru_has_sng",
   "hyundai_alpha_long_available",
+  "hyundai_long_tuning_available",
   "toyota_tss2",
   "custom_model_active",
 )
@@ -68,6 +69,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "device_type": "Device type",
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
+  "hyundai_long_tuning_available": "a vehicle that supports custom longitudinal tuning",
   "toyota_tss2": "Toyota TSS2 platform",
   "custom_model_active": "Non-Default model selected",
 }
@@ -88,6 +90,7 @@ CAR_CAPABILITY_FIELDS = (
   "has_stop_and_go",
   "subaru_has_sng",
   "hyundai_alpha_long_available",
+  "hyundai_long_tuning_available",
   "toyota_tss2",
 )
 
@@ -117,11 +120,14 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
     if bundle_platform:
       try:
         unsupported = set().union(*UNSUPPORTED_LONGITUDINAL_CAR.values())
-        caps["hyundai_alpha_long_available"] = HYUNDAI_CAR[bundle_platform] not in unsupported
+        platform = HYUNDAI_CAR[bundle_platform]
+        caps["hyundai_alpha_long_available"] = platform not in unsupported
+        caps["hyundai_long_tuning_available"] = not platform.config.flags & HyundaiFlags.CANFD
       except KeyError:
         cloudlog.exception(f"capabilities: unknown hyundai platform {bundle_platform!r}")
     elif CP is not None:
       caps["hyundai_alpha_long_available"] = bool(CP.alphaLongitudinalAvailable)
+      caps["hyundai_long_tuning_available"] = not CP.flags & HyundaiFlags.CANFD
 
   elif brand == "subaru":
     if bundle_platform:
