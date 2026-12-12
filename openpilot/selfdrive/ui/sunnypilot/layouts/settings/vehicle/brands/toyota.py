@@ -16,9 +16,8 @@ from opendbc.car.toyota.values import ToyotaFlags
 
 ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibility.")
 SNG_HACK_UNAVAILABLE = tr_noop("sunnypilot Longitudinal Control must be available and enabled for your vehicle to use this feature.")
-BSM_UNAVAILABLE = tr_noop("Enhanced Blind Spot Monitoring is not available on Toyota/Lexus vehicles with SecOC.")
-BSM_REQUIRED = tr_noop("This vehicle does not report blind spot status over the standard CAN signals. " +
-                        "Enhanced Blind Spot Monitoring is required for blind spot detection.")
+BSM_NOT_DETECTED = tr_noop("Blind spot status was not detected on this vehicle. If it has blind spot monitors, turn this on to use them.")
+BSM_NOT_NEEDED = tr_noop("This vehicle already reports blind spot status. Not needed.")
 PLATFORM_UNAVAILABLE = tr_noop("This feature is currently not available on this platform.")
 
 DESCRIPTIONS = {
@@ -30,8 +29,8 @@ DESCRIPTIONS = {
     'This feature is only applicable to certain models that are able to use longitudinal control. This is an alpha feature. Use at your own risk.'
   ),
   'enhanced_bsm': tr_noop(
-    'sunnypilot will poll the blind spot monitor diagnostics directly from the radar. Use this on vehicles whose blind spot monitors ' +
-    'do not report blind spot status over the standard CAN signals. Active above about 7 mph. This is an alpha feature. Use at your own risk.'
+    'sunnypilot will read blind spot status directly from the blind spot sensors, for vehicles that don\'t report it otherwise. ' +
+    'Works above 7 mph (11 km/h). This is an alpha feature. Use at your own risk.'
   ),
   'tss2_smooth': tr_noop(
     'Enable smoother longitudinal control for TSS2 vehicles. ' +
@@ -201,9 +200,11 @@ class ToyotaSettings(BrandSettings):
 
       bsm_desc = tr(DESCRIPTIONS["enhanced_bsm"])
       if not bsm_available:
-        bsm_desc = "<b>" + tr(BSM_UNAVAILABLE) + "</b>\n\n" + bsm_desc
-      elif not ui_state.CP.flags & ToyotaFlags.HAS_BSM:
-        bsm_desc = "<b>" + tr(BSM_REQUIRED) + "</b>\n\n" + bsm_desc
+        bsm_desc = "<b>" + tr(PLATFORM_UNAVAILABLE) + "</b>\n\n" + bsm_desc
+      elif ui_state.CP.flags & ToyotaFlags.HAS_BSM:
+        bsm_desc = "<b>" + tr(BSM_NOT_NEEDED) + "</b>\n\n" + bsm_desc
+      else:
+        bsm_desc = "<b>" + tr(BSM_NOT_DETECTED) + "</b>\n\n" + bsm_desc
 
       if self.enhanced_bsm.description != bsm_desc:
         self.enhanced_bsm.set_description(bsm_desc)
