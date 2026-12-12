@@ -2173,8 +2173,8 @@
         {
           "key": "HyundaiLongitudinalTuning",
           "widget": "toggle",
-          "title": "Custom Longitudinal Tuning",
-          "description": "Accelerates and brakes the way your car's own cruise control does. Not available on vehicles that follow sunnypilot's longitudinal plan directly.",
+          "title": "Factory-Style Acceleration",
+          "description": "Accelerates and brakes the way your car's own cruise control does. Not needed on CAN FD vehicles, which already respond to sunnypilot as sent.",
           "visibility": [
             {
               "type": "capability",

@@ -16,7 +16,7 @@ class HyundaiSettings(BrandSettings):
     super().__init__()
     self.alpha_long_available = False
 
-    self.longitudinal_tuning_item = toggle_item_sp(tr("Custom Longitudinal Tuning"), "", param="HyundaiLongitudinalTuning")
+    self.longitudinal_tuning_item = toggle_item_sp(tr("Factory-Style Acceleration"), "", param="HyundaiLongitudinalTuning")
     self.items = [self.longitudinal_tuning_item]
 
   def update_settings(self):
@@ -34,7 +34,7 @@ class HyundaiSettings(BrandSettings):
     long_enabled = ui_state.has_longitudinal_control
     description = tr("Accelerates and brakes the way your car's own cruise control does.")
     if canfd:
-      description = tr("Not available on this vehicle. It follows sunnypilot's longitudinal plan directly.")
+      description = tr("Not needed on this vehicle: it already responds to sunnypilot as sent.")
     elif not ui_state.is_offroad():
       description = tr("This feature is unavailable while the car is onroad.")
     elif not long_enabled:

@@ -69,7 +69,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "device_type": "Device type",
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
-  "hyundai_long_tuning_available": "a vehicle that supports custom longitudinal tuning",
+  "hyundai_long_tuning_available": "a vehicle that is not CAN FD",
   "toyota_tss2": "Toyota TSS2 platform",
   "custom_model_active": "Non-Default model selected",
 }
