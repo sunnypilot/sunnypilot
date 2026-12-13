@@ -199,6 +199,22 @@ sections:
         key: SpeedLimitOffsetType
         op: '>'
         value: 0
+    - key: SpeedLimitLookaheadFactorDown
+      widget: option
+      title: Lower Limit Lookahead Multiplier
+      description: Lookahead distance is approximately the current speed limit in km/h, or the upcoming limit if unknown, multiplied by this factor in metres. The stored value is hundredths (150 = 1.50×). Set to 0 to use braking distance only.
+      min: 0
+      max: 1000
+      step: 25
+      unit: ×0.01
+    - key: SpeedLimitLookaheadFactorUp
+      widget: option
+      title: Higher Limit Lookahead Multiplier
+      description: Lookahead distance is approximately the current speed limit in km/h multiplied by this factor, in metres. Auto may accelerate before the sign and exceed the current limit. The stored value is hundredths (150 = 1.50×). Set to 0 to wait until the sign.
+      min: 0
+      max: 1000
+      step: 25
+      unit: ×0.01
 - id: smart_cruise
   title: Smart Cruise Control
   description: ''

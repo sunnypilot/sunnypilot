@@ -193,7 +193,6 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     for distance, expected_kph in ((450., 100), (350., 70)):
       resolver = SpeedLimitResolver()
       resolver.policy = Policy.map_data_only
-      resolver.lookahead_lower_limits = True
       resolver.lookahead_speed_factor_down = 4.
 
       sm_mock = setup_sm_mock(mocker)
@@ -205,6 +204,58 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
 
       resolver.update(100 * CV.KPH_TO_MS, sm_mock)
       assert round(resolver.speed_limit * CV.MS_TO_KPH) == expected_kph
+
+  def test_zero_higher_limit_lookahead_waits_for_boundary(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_up = 0.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 50 * CV.KPH_TO_MS
+    map_data.speedLimitAhead = 80 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadDistance = 1.
+
+    resolver.update(45 * CV.KPH_TO_MS, sm_mock)
+
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 50
+
+  def test_higher_limit_lookahead_uses_current_limit_multiplier(self, mocker):
+    for distance, expected_kph in ((60., 50), (40., 80)):
+      resolver = SpeedLimitResolver()
+      resolver.policy = Policy.map_data_only
+      resolver.lookahead_speed_factor_up = 1.
+
+      sm_mock = setup_sm_mock(mocker)
+      map_data = sm_mock['liveMapDataSP']
+      map_data.speedLimit = 50 * CV.KPH_TO_MS
+      map_data.speedLimitAhead = 80 * CV.KPH_TO_MS
+      map_data.speedLimitAheadValid = True
+      map_data.speedLimitAheadDistance = distance
+
+      resolver.update(45 * CV.KPH_TO_MS, sm_mock)
+
+      assert round(resolver.speed_limit * CV.MS_TO_KPH) == expected_kph
+
+  def test_higher_unlimited_limit_lookahead_carries_unlimited_state(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_up = 1.5
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 80 * CV.KPH_TO_MS
+    map_data.speedLimitUnlimited = False
+    map_data.speedLimitAhead = 145 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadUnlimited = True
+    map_data.speedLimitAheadDistance = 100.
+
+    resolver.update(70 * CV.KPH_TO_MS, sm_mock)
+
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
+    assert resolver.speed_limit_unlimited
 
   def test_unlimited_map_limit_targets_130_without_offset(self, mocker):
     resolver = SpeedLimitResolver()
@@ -228,7 +279,6 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
   def test_upcoming_lower_limit_used_without_current_map_limit(self, mocker):
     resolver = SpeedLimitResolver()
     resolver.policy = Policy.map_data_only
-    resolver.lookahead_lower_limits = True
     resolver.lookahead_speed_factor_down = 4.
 
     sm_mock = setup_sm_mock(mocker)

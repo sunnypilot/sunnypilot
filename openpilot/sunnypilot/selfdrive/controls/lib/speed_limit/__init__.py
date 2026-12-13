@@ -6,6 +6,9 @@ See the LICENSE.md file in the root directory for more details.
 """
 LIMIT_ADAPT_ACC = -1.  # m/s^2 Ideal acceleration for the adapting (braking) phase when approaching speed limits.
 LIMIT_MAX_MAP_DATA_AGE = 10.  # s Maximum time to hold to map data, then consider it invalid inside limits controllers.
+LOOKAHEAD_FACTOR_SCALE = 100
+LOOKAHEAD_FACTOR_MAX = 1000
+LOOKAHEAD_FACTOR_STEP = 25
 
 # Speed Limit Assist constants
 PCM_LONG_REQUIRED_MAX_SET_SPEED = {
