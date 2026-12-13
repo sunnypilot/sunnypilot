@@ -75,38 +75,38 @@ def _run_update(controller, VM, v_ego=30, desired_curvature=0.5):
 
 class TestLatControlTorqueExt(OpenpilotTestCase):
   def test_init_enhanced_only(self):
-    controller, VM, _ = _make_controller(enhanced=True, nnlc=False)
+    controller, _, _ = _make_controller(enhanced=True, nnlc=False)
     assert controller.extension._jerk_aware_enabled
     assert not controller.extension.enabled  # NNLC disabled
 
   def test_init_nnlc_only(self):
-    controller, VM, _ = _make_controller(enhanced=False, nnlc=True)
+    controller, _, _ = _make_controller(enhanced=False, nnlc=True)
     assert not controller.extension._jerk_aware_enabled
     assert controller.extension.enabled
 
   def test_init_neither(self):
-    controller, VM, _ = _make_controller(enhanced=False, nnlc=False)
+    controller, _, _ = _make_controller(enhanced=False, nnlc=False)
     assert not controller.extension._jerk_aware_enabled
     assert not controller.extension.enabled
 
   def test_init_both_no_crash(self):
-    controller, VM, _ = _make_controller(enhanced=True, nnlc=True)
+    controller, _, _ = _make_controller(enhanced=True, nnlc=True)
     assert not controller.extension._jerk_aware_enabled
     assert not controller.extension.enabled
 
   def test_update_enhanced_only(self):
     controller, VM, _ = _make_controller(enhanced=True, nnlc=False)
-    output_torque, _, pid_log = _run_update(controller, VM)
+    _, _, pid_log = _run_update(controller, VM)
     assert pid_log.active
 
   def test_update_neither(self):
     controller, VM, _ = _make_controller(enhanced=False, nnlc=False)
-    output_torque, _, pid_log = _run_update(controller, VM)
+    _, _, pid_log = _run_update(controller, VM)
     assert pid_log.active
 
   def test_update_both_no_crash(self):
     controller, VM, _ = _make_controller(enhanced=True, nnlc=True)
-    output_torque, _, pid_log = _run_update(controller, VM)
+    _, _, pid_log = _run_update(controller, VM)
     assert pid_log.active
 
   def test_low_speed_gain_bounded(self):
