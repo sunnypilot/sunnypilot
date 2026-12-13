@@ -2,6 +2,7 @@
 from types import SimpleNamespace as NS
 import unittest
 
+from opendbc.car import structs
 from openpilot.cereal import log
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.state import State, StateMachine
@@ -13,7 +14,8 @@ Event = log.OnroadEvent.EventName
 class TestTucsonStandstill(unittest.TestCase):
   def setUp(self):
     self.cp = NS(brand="hyundai", carFingerprint="HYUNDAI_TUCSON_4TH_GEN", flags=134226952, openpilotLongitudinalControl=True)
-    self.sp = NS(flags=10772)
+    self.sp = structs.CarParamsSP()
+    self.sp.flags = 10772
     self.sm = StateMachine()
 
   def update(self, *, button=True, brake=False, stopped=True, cancel=False):
@@ -30,7 +32,7 @@ class TestTucsonStandstill(unittest.TestCase):
 
   def test_decline_without_pedal_and_no_delayed_enable(self):
     self.assertEqual(self.update(), State.disabled)
-    self.assertIn(ET.NO_ENTRY, self.sm.current_alert_types)
+    assert ET.NO_ENTRY in self.sm.current_alert_types
     self.assertEqual(self.update(button=False, stopped=False), State.disabled)
 
   def test_existing_control_and_cancel(self):
