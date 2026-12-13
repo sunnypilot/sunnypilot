@@ -2251,8 +2251,8 @@
         {
           "key": "TeslaCoopSteering",
           "widget": "toggle",
-          "title": "Cooperative Steering",
-          "description": "Converts light steering input into steering-wheel rotation. The faster you go, the stiffer the steering gets.",
+          "title": "Cooperative Steering (Beta)",
+          "description": "Light steering input adjusts the requested steering angle. Stronger input can disengage steering assistance and cruise control.",
           "enablement": [
             {
               "type": "offroad_only"

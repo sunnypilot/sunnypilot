@@ -14,7 +14,7 @@ from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_ite
 class TeslaSettings(BrandSettings):
   def __init__(self):
     super().__init__()
-    self.coop_steering_toggle = toggle_item_sp(tr("Cooperative Steering"), "", param="TeslaCoopSteering")
+    self.coop_steering_toggle = toggle_item_sp(tr("Cooperative Steering (Beta)"), "", param="TeslaCoopSteering")
     self.mads_screen_button = multiple_button_item_sp(
       title=lambda: tr("MADS Screen Activation"),
       description="",
@@ -27,8 +27,8 @@ class TeslaSettings(BrandSettings):
   def update_settings(self):
     coop_steering_disabled_msg = tr("Enable \"Always Offroad\" in Device panel, or turn vehicle off to toggle.")
     coop_steering_desc = (
-      f"{tr('Converts light steering input into steering-wheel rotation.')}<br>" +
-      f"{tr('The faster you go, the stiffer the steering gets.')}"
+      f"{tr('Light steering input adjusts the requested steering angle.')}<br>" +
+      f"{tr('Stronger input can disengage steering assistance and cruise control.')}"
     )
 
     if not ui_state.is_offroad():
