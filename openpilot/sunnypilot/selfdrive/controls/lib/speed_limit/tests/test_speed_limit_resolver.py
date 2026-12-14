@@ -149,8 +149,10 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
 
   def test_last_speed_limit_expires_after_max_age(self, resolver_class, mocker):
     resolver = resolver_class()
+    resolver.params.put("SpeedLimitPolicy", int(Policy.map_data_only), block=True)
     resolver.policy = Policy.map_data_only
     sm_mock = setup_sm_mock(mocker)
+    sm_mock['carStateSP'].speedLimit = 0.0
     sm_mock['liveMapDataSP'].speedLimit = 25.0
     sm_mock['liveMapDataSP'].speedLimitValid = True
     resolver.update(25.0, sm_mock)
