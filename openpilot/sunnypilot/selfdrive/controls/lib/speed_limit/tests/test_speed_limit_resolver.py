@@ -10,7 +10,8 @@ import time
 from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import custom
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
+from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_MAX_LAST_AGE
 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy
@@ -145,3 +146,30 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
     assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_last_speed_limit_expires_after_max_age(self, resolver_class, mocker):
+    resolver = resolver_class()
+    resolver.policy = Policy.map_data_only
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock['liveMapDataSP'].speedLimit = 25.0
+    sm_mock['liveMapDataSP'].speedLimitValid = True
+    resolver.update(25.0, sm_mock)
+    assert resolver.speed_limit_valid
+    assert resolver.speed_limit_last == 25.0
+    assert resolver.speed_limit_last_valid
+
+    # Brief gap: speed_limit_last should be preserved
+    sm_mock['liveMapDataSP'].speedLimit = 0.0
+    sm_mock['liveMapDataSP'].speedLimitValid = False
+    max_frames = int(LIMIT_MAX_LAST_AGE / DT_MDL)
+    for _ in range(max_frames - 1):
+      resolver.update(18.0, sm_mock)
+    assert not resolver.speed_limit_valid
+    assert resolver.speed_limit_last_valid
+    assert resolver.speed_limit_last == 25.0
+
+    # Once LIMIT_MAX_LAST_AGE elapses, stale last limit should expire
+    resolver.update(18.0, sm_mock)
+    assert not resolver.speed_limit_last_valid
+    assert resolver.speed_limit_last == 0.0
+    assert resolver.speed_limit_final_last == 0.0
