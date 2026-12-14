@@ -2172,22 +2172,9 @@
       "items": [
         {
           "key": "HyundaiLongitudinalTuning",
-          "widget": "multiple_button",
-          "title": "Custom Longitudinal Tuning",
-          "options": [
-            {
-              "value": 0,
-              "label": "Off"
-            },
-            {
-              "value": 1,
-              "label": "Dynamic"
-            },
-            {
-              "value": 2,
-              "label": "Predictive"
-            }
-          ],
+          "widget": "toggle",
+          "title": "Factory-Style Acceleration",
+          "description": "Accelerates and brakes the way your car's own cruise control does. Not needed on CAN FD vehicles, which already respond to sunnypilot as sent.",
           "visibility": [
             {
               "type": "capability",
@@ -2202,6 +2189,11 @@
             {
               "type": "capability",
               "field": "has_longitudinal_control",
+              "equals": true
+            },
+            {
+              "type": "capability",
+              "field": "hyundai_long_tuning_available",
               "equals": true
             }
           ]

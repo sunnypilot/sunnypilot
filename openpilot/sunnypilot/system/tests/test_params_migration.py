@@ -5,10 +5,12 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+from pathlib import Path
+
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.system.params_migration import TORQUE_CONTROL_TUNE_MIGRATION_VERSION, _migrate_model_bundle_slots, \
-  _migrate_torque_control_tune
+from openpilot.sunnypilot.system.params_migration import TORQUE_CONTROL_TUNE_MIGRATION_VERSION, _migrate_hyundai_longitudinal_tuning, \
+  _migrate_model_bundle_slots, _migrate_torque_control_tune
 
 
 class TestModelBundleSlotMigration(OpenpilotTestCase):
@@ -65,3 +67,13 @@ class TestTorqueControlTuneMigration(OpenpilotTestCase):
     params.put("TorqueControlTune", 0.0, block=True)
     _migrate_torque_control_tune(params)
     assert params.get("TorqueControlTune") == 0.0
+
+
+class TestHyundaiLongitudinalTuningMigration(OpenpilotTestCase):
+  def test_stored_values(self):
+    params = Params()
+    for stored, enabled in ((b"2", True), (b"1", True), (b"0", False)):
+      params.put_bool("HyundaiLongitudinalTuning", False, block=True)
+      Path(params.get_param_path("HyundaiLongitudinalTuning")).write_bytes(stored)
+      _migrate_hyundai_longitudinal_tuning(params)
+      assert params.get_bool("HyundaiLongitudinalTuning") is enabled

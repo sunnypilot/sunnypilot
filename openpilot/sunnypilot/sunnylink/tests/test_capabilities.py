@@ -13,12 +13,16 @@ the same commit so the bump shows up in code review.
 from __future__ import annotations
 
 
+from types import SimpleNamespace
+
+from opendbc.car.hyundai.values import HyundaiFlags
 from openpilot.sunnypilot.sunnylink.capabilities import (
   CAPABILITY_DEFAULTS,
   CAPABILITY_FIELDS,
   CAPABILITY_LABELS,
   CAR_CAPABILITY_FIELDS,
   PROTOCOL_VERSION,
+  _resolve_brand_capabilities,
   generate_capabilities,
 )
 from openpilot.common.test import OpenpilotTestCase
@@ -106,3 +110,18 @@ class TestCapabilitiesShape(OpenpilotTestCase):
     assert isinstance(caps["brand"], str)
     assert isinstance(caps["steer_control_type"], str)
     assert isinstance(caps["device_type"], str)
+
+
+class TestHyundaiLongTuning(OpenpilotTestCase):
+  def resolve(self, platform="", CP=None):
+    caps = {"brand": "hyundai"}
+    _resolve_brand_capabilities(caps, platform, CP)
+    return caps["hyundai_long_tuning_available"]
+
+  def test_bundle(self):
+    assert self.resolve("HYUNDAI_TUCSON_4TH_GEN") is False
+    assert self.resolve("HYUNDAI_SONATA") is True
+
+  def test_car_params(self):
+    assert self.resolve(CP=SimpleNamespace(alphaLongitudinalAvailable=True, flags=int(HyundaiFlags.CANFD))) is False
+    assert self.resolve(CP=SimpleNamespace(alphaLongitudinalAvailable=True, flags=0)) is True
