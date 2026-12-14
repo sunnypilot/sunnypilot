@@ -199,7 +199,8 @@ jobs:
           fi
 
           # Push with the authenticated origin
-          if ! git push origin $TARGET_BRANCH --force; then
+          # --no-verify: the git-lfs pre-push hook has no HF credentials here; PR pushes already uploaded their LFS objects
+          if ! git push origin $TARGET_BRANCH --force --no-verify; then
             echo "Failed to push changes to $TARGET_BRANCH"
             exit 1
           fi
