@@ -13,9 +13,15 @@ import numpy as np
 WIDTH, HEIGHT = 512, 352
 STOCK = {"road": (910.0, 256.0, 47.6), "wide": (455.0, 256.0, 0.5 * (256 + 47.6))}
 # (side, up, down) at the middle of each edge: the comma 4's OS04C10, 93% of its road frame and 85% of its wide sampled, squish under 2.35
-EDGE_DEGREES = {"road": (29.0, 16.0, 16.0), "wide": (54.0, 36.0, 34.0)}
+EDGE_DEGREES = {
+  "road": {1344: (29.0, 16.0, 16.0), 1928: (18.0, 12.0, 12.0)},
+  "wide": {1344: (54.0, 36.0, 34.0), 1928: (54.0, 36.0, 34.0)},
+}
 # how much each axis grows with the other's offset: 1 radial (shapes kept), 0 separable (edges filled, side objects squished)
-COUPLING = {"road": 0.75, "wide": 0.75}
+COUPLING = {
+  "road": {1344: 0.75, 1928: 0.0},
+  "wide": {1344: 0.75, 1928: 0.5},
+}
 CAMERAS = ("road", "wide")
 
 
@@ -24,9 +30,9 @@ def _growth(edge_degrees: float, focal: float, offset: float) -> float:
 
 
 @functools.cache
-def layout(camera: str) -> tuple[float, float, float]:
+def layout(camera: str, sensor_width: int) -> tuple[float, float, float]:
   focal = STOCK[camera][0]
-  side, up, down = EDGE_DEGREES[camera]
+  side, up, down = EDGE_DEGREES[camera][sensor_width]
   low, high = 1.0, HEIGHT - 2.0
   for _ in range(60):
     horizon_row = (low + high) / 2
@@ -39,11 +45,11 @@ def layout(camera: str) -> tuple[float, float, float]:
   return horizon_row, horizontal_growth, vertical_growth
 
 
-def virtual_grid(camera: str) -> np.ndarray:
+def virtual_grid(camera: str, sensor_width: int) -> np.ndarray:
   _, center_x, center_y = STOCK[camera]
-  horizon_row, horizontal_growth, vertical_growth = layout(camera)
+  horizon_row, horizontal_growth, vertical_growth = layout(camera, sensor_width)
   rows, columns = np.meshgrid(np.arange(HEIGHT, dtype=np.float64) - horizon_row, np.arange(WIDTH, dtype=np.float64) - WIDTH / 2, indexing="ij")
-  column_share, row_share, coupling = (columns / (WIDTH / 2)) ** 2, (rows / (WIDTH / 2)) ** 2, COUPLING[camera]
+  column_share, row_share, coupling = (columns / (WIDTH / 2)) ** 2, (rows / (WIDTH / 2)) ** 2, COUPLING[camera][sensor_width]
   virtual_x = center_x + columns * (1.0 + horizontal_growth * (column_share + coupling * row_share))
   virtual_y = center_y + rows * (1.0 + vertical_growth * (row_share + coupling * column_share))
   return np.stack((virtual_x, virtual_y, np.ones_like(columns)), -1).reshape(-1, 3)
