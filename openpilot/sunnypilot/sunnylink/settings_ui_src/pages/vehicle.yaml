@@ -54,6 +54,8 @@ sections:
   - key: TeslaCoopSteering
     widget: toggle
     title: Cooperative Steering (Beta)
+    description: Light steering input adjusts the requested steering angle. Stronger
+      input can disengage steering assistance and cruise control.
     enablement:
     - $ref: '#/macros/offroad'
   - key: TeslaMadsScreenButton
