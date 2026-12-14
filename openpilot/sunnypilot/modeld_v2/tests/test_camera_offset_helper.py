@@ -125,3 +125,18 @@ class TestCameraOffset(OpenpilotTestCase):
     expected_v_horizon = intrinsics_main[1, 2] - intrinsics_main[1, 1] * np.tan(pitch)
     np.testing.assert_almost_equal(shear[0, 1], self.camera_offset.actual_camera_offset / height, decimal=4)
     np.testing.assert_almost_equal(shear[0, 2], -self.camera_offset.actual_camera_offset / height * expected_v_horizon, decimal=4)
+
+  def test_first_load_offset_initializes_actual_offset(self):
+    class Params:
+      def __init__(self, value):
+        self.value = value
+      def get(self, key, return_default=False):
+        return self.value
+      def put(self, key, value):
+        self.value = value
+
+    self.camera_offset.load_offset(Params(-0.08))
+    self.assertEqual(self.camera_offset.actual_camera_offset, -0.08)
+    self.camera_offset.load_offset(Params(-0.04))
+    self.assertEqual(self.camera_offset.actual_camera_offset, -0.08)
+    self.assertEqual(self.camera_offset.camera_offset, -0.04)
