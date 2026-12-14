@@ -10,10 +10,9 @@ import time
 
 import raylib_nb as rl
 
-from openpilot.common.params import Params
-from openpilot.selfdrive.ui.ui_state import device
+from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
-from openpilot.sunnypilot.system.connect_phone import WINDOW_SECONDS, display_name, format_code, read_window, write_request
+from openpilot.sunnypilot.system.ble.connect_phone import WINDOW_SECONDS, display_name, format_code, read_window, write_request
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -40,7 +39,7 @@ CLOSE_REASON_MESSAGES = {
 class ConnectPhoneLayout(PairingDialog):
   def __init__(self):
     super().__init__()
-    self._params = Params()
+    self._params = ui_state.params
     self._name = display_name(self._params)
     self._close_btn.set_click_callback(self._close_screen)
     self._started = False

@@ -44,12 +44,12 @@ class KKHandshake:
     self._initiator = initiator
     self._s = s
     self._rs = rs
-    self._e = e
-    self._re: bytes | None = None
+    self._e = e if e is not None else X25519PrivateKey.generate()
+    self._re = b""
     self._step = 0  # 0 first message, 1 second, 2 done
     self._h = PROTOCOL
     self._ck = PROTOCOL
-    self._k: bytes | None = None
+    self._k = b""
     self._n = 0
     s_pub = s.public_key().public_bytes_raw()
     self._mix_hash(prologue)
@@ -80,8 +80,6 @@ class KKHandshake:
     return pt
 
   def _local_e(self) -> bytes:
-    if self._e is None:
-      self._e = X25519PrivateKey.generate()
     e_pub = self._e.public_key().public_bytes_raw()
     self._mix_hash(e_pub)
     return e_pub

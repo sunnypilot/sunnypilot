@@ -155,7 +155,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BlinkerLateralReengageDelay", {PERSISTENT | BACKUP, INT, "0"}},  // seconds
     {"BlinkerMinLateralControlSpeed", {PERSISTENT | BACKUP, INT, "20"}},  // MPH or km/h
     {"BlinkerPauseLateralControl", {PERSISTENT | BACKUP, INT, "0"}},
-    {"BluetoothAllowed", {PERSISTENT, BOOL, "1"}},
+    {"BluetoothAllowed", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"BluetoothEnabled", {PERSISTENT, BOOL, "0"}},
     {"Brightness", {PERSISTENT | BACKUP, INT, "0"}},
     {"CarList", {PERSISTENT, JSON}},

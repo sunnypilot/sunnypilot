@@ -11,7 +11,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.connect_phone import start_connect_phone
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.system.ble import grants
-from openpilot.sunnypilot.system.connect_phone import display_name, write_request
+from openpilot.sunnypilot.system.ble.connect_phone import display_name, remove_phone
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -41,7 +41,6 @@ class BluetoothLayoutMici(NavScroller):
     self._phones_page = ConnectedPhonesMici()
     self._phones_btn = BigButton(tr("phones"), "")
     self._phones_btn.set_click_callback(lambda: gui_app.push_widget(self._phones_page))
-    self._phones_btn.set_visible(lambda: self._bluetooth_on)
     self._last_poll = float("-inf")
 
     self._scroller.add_widgets([self._bluetooth_toggle, self._connect_phone_btn, self._phones_btn])
@@ -83,4 +82,4 @@ class ConnectedPhonesMici(NavScroller):
 
   def _remove(self, spki: str) -> None:
     icon = gui_app.texture("icons_mici/settings/network/new/trash.png", 54, 64)
-    gui_app.push_widget(BigConfirmationDialog(tr("slide to remove"), icon, lambda: write_request(ui_state.params, "remove", phone=spki), red=True))
+    gui_app.push_widget(BigConfirmationDialog(tr("slide to remove"), icon, lambda: remove_phone(ui_state.params, spki), red=True))

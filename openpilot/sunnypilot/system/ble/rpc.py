@@ -51,7 +51,9 @@ def _wifi_status() -> dict:
 
 def _default_wifi():
   from openpilot.system.ui.lib.wifi_manager import WifiManager
-  return WifiManager()
+  wifi = WifiManager()
+  wifi.set_active(False)  # only tethering is used here: no network scans
+  return wifi
 
 
 class Rpc:
@@ -68,11 +70,11 @@ class Rpc:
     try:
       request = json.loads(body)
       rid, method = request["id"], request["method"]
-      if not isinstance(rid, int) or not isinstance(method, str):
-        raise TypeError("id and method")
-    except (ValueError, KeyError, TypeError):
+      args = request.get("params") or {}
+      if not isinstance(rid, int) or not isinstance(method, str) or not isinstance(args, dict):
+        raise TypeError("id, method and params")
+    except (ValueError, KeyError, TypeError, AttributeError):
       return _envelope(None, error=(INVALID_REQUEST, "invalid request")), None
-    args = request.get("params") or {}
     try:
       return self._dispatch(token, rid, method, args, grants, this, now)
     except RpcError as e:
@@ -126,7 +128,7 @@ class Rpc:
       topics = args.get("topics")
       if not isinstance(topics, dict):
         raise _refused("topics must be an object")
-      subscribed = self._telemetry.subscribe(token, topics, now)
+      subscribed = self._telemetry.subscribe(token, topics)
       return _envelope(rid, result={"subscribed": subscribed, "available": list(AVAILABLE_TOPICS)}), None
     if method == "telemetry.unsubscribe":
       if self._telemetry is None:
@@ -229,9 +231,11 @@ class Rpc:
     self._check_known(list(values))
     for key, value in values.items():
       try:
-        self._params.put(key, value, block=True)
-      except (TypeError, ValueError, KeyError) as e:
+        self._params.python2cpp(type(value), self._params.get_type(key), value, key)
+      except (TypeError, ValueError) as e:
         raise _refused(f"bad value for {key}") from e
+    for key, value in values.items():
+      self._params.put(key, value, block=True)
     return {"ok": list(values)}
 
   def _params_metadata(self) -> dict:

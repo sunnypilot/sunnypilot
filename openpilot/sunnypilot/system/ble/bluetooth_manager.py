@@ -18,7 +18,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.system.ble.session import Engine
 from openpilot.sunnypilot.system.ble.telemetry import CerealTelemetryWorker, TelemetryHub
-from openpilot.sunnypilot.system.connect_phone import REQUEST_KEY, STATUS_KEY, WINDOW_KEY, ConnectPhoneWindow, grant_count
+from openpilot.sunnypilot.system.ble.connect_phone import REQUEST_KEY, STATUS_KEY, WINDOW_KEY, ConnectPhoneWindow, grant_count
 
 BLUEZ = "org.bluez"
 ADAPTER_IFACE = "org.bluez.Adapter1"
@@ -104,6 +104,11 @@ class BluetoothManager:
   def connected(self) -> frozenset[str]:
     return self._connected
 
+  @property
+  def _bus(self):
+    assert self._conn is not None, "only valid inside run()"
+    return self._conn
+
   def set_enabled(self, enabled: bool):
     # off is written by run() after its teardown: AGNOS removes the adapter as soon as the param clears
     if enabled and not self._params.get_bool("BluetoothEnabled"):
@@ -141,10 +146,9 @@ class BluetoothManager:
       self._set_connected(frozenset())
 
   def _wait_and_dispatch(self):
-    # Drain any already-buffered D-Bus messages without blocking.
     while not self._exit:
       try:
-        self._dispatch(self._conn.receive(timeout=0))
+        self._dispatch(self._bus.receive(timeout=0))
       except TimeoutError:
         break
     if self._exit:
@@ -153,12 +157,12 @@ class BluetoothManager:
     entries = self._stream_fds() if self._stream_fds is not None else []
     if not entries and self._wakeup_fd is None:
       try:
-        self._dispatch(self._conn.receive(timeout=RECONCILE_PERIOD))
+        self._dispatch(self._bus.receive(timeout=RECONCILE_PERIOD))
       except TimeoutError:
         pass
       return
 
-    dbus_fd = self._conn.sock.fileno()
+    dbus_fd = self._bus.sock.fileno()
     sel = selectors.DefaultSelector()
     try:
       sel.register(dbus_fd, selectors.EVENT_READ, data="dbus")
@@ -177,7 +181,7 @@ class BluetoothManager:
         if key.data == "dbus":
           while not self._exit:
             try:
-              self._dispatch(self._conn.receive(timeout=0))
+              self._dispatch(self._bus.receive(timeout=0))
             except TimeoutError:
               break
         elif key.data == "wakeup":
@@ -222,14 +226,14 @@ class BluetoothManager:
 
   def _call(self, msg: Message) -> tuple | None:
     # RegisterApplication is answered only after BlueZ has read our objects, so keep serving while waiting
-    serial = next(self._conn.outgoing_serial)
-    self._conn.send(msg, serial=serial)
+    serial = next(self._bus.outgoing_serial)
+    self._bus.send(msg, serial=serial)
     stopping = self._exit
     deadline = time.monotonic() + (STOP_CALL_TIMEOUT if stopping else CALL_TIMEOUT)
     # a stop() abandons a call that is still waiting, and the tick keeps running while bluetoothd does not answer
     while (remaining := deadline - time.monotonic()) > 0 and self._exit == stopping:
       try:
-        reply = self._conn.receive(timeout=min(remaining, RECONCILE_PERIOD))
+        reply = self._bus.receive(timeout=min(remaining, RECONCILE_PERIOD))
       except TimeoutError:
         self._tick()
         continue
@@ -366,7 +370,7 @@ class BluetoothManager:
       reply = new_error(msg, "org.freedesktop.DBus.Error.UnknownMethod")
 
     if not msg.header.flags & MessageFlag.no_reply_expected:
-      self._conn.send(reply)
+      self._bus.send(reply)
 
 
 class Daemon:
@@ -376,7 +380,7 @@ class Daemon:
     self._telemetry = TelemetryHub()
     self._telemetry_worker = CerealTelemetryWorker(params, self._telemetry)
     self._engine = Engine(params, window, telemetry=self._telemetry)
-    self.bt = self.new_manager()
+    self.new_manager()
     self._refused: dict | None = None  # shown in place of the window state until the next request
     self._written: dict | None = None
     self._status: dict | None = None
@@ -390,7 +394,7 @@ class Daemon:
       self.tick,
       stream_fds=self._engine.stream_selector_entries,
       on_stream_ready=self.on_stream_ready,
-      has_active_session=lambda: self._engine.connected() > 0,
+      has_active_session=self._engine.has_links,
       wakeup_fd=self._telemetry.wakeup_fd,
       on_wakeup=self.on_telemetry_wakeup,
     )
@@ -448,6 +452,11 @@ class Daemon:
     window.tick(now, bt.ready)
     self._act(self._engine.tick(now))
 
+    if self._telemetry.has_subscribers():
+      self._telemetry_worker.start()
+    else:
+      self._telemetry_worker.stop()
+
     phones = grant_count()
     enabled = allowed and (window.active or phones >= 1)
     bt.set_enabled(enabled)
@@ -462,7 +471,7 @@ class Daemon:
       cloudlog.warning("bluetooth: no adapter, writing BluetoothEnabled again")
       params.put_bool("BluetoothEnabled", True)
 
-    state = self._refused or (window.state() | {"prompt": self._engine.prompt(now)})
+    state = self._refused or (window.state() | {"prompt": self._engine.prompt()})
     if state != self._written:
       params.put(WINDOW_KEY, state)
       self._written = state
@@ -474,11 +483,11 @@ class Daemon:
 
 
 def main():
-  # selfdrived blocks engagement while an always-run process is dead, and the manager never starts it again:
+  # selfdrived blocks engagement while a process that should run is dead, and the manager never restarts it:
   # only a signal ends this loop
   exiting = threading.Event()
-  daemon = Daemon(Params(), ConnectPhoneWindow())
-  daemon._telemetry_worker.start()
+  params = Params()
+  daemon = Daemon(params, ConnectPhoneWindow())
 
   def on_signal(*_):
     exiting.set()
@@ -503,8 +512,10 @@ def main():
       exiting.wait(RECONCILE_PERIOD)
       daemon.tick()
     if exiting.is_set():
-      return
+      break
     daemon.new_manager()
+  # AGNOS detaches the adapter once this clears; run() has already powered it off
+  params.put_bool("BluetoothEnabled", False)
 
 
 if __name__ == "__main__":

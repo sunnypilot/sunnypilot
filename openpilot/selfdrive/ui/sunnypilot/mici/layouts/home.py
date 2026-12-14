@@ -11,7 +11,7 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.layouts.home import MiciHomeLayout
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
-from openpilot.sunnypilot.system.connect_phone import phone_indicator, read_status
+from openpilot.sunnypilot.system.ble.connect_phone import phone_indicator, read_status
 from openpilot.system.ui.lib.application import FontWeight
 from openpilot.system.ui.widgets.icon_widget import IconWidget
 from openpilot.system.ui.widgets.label import UnifiedLabel

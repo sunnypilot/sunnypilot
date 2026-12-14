@@ -11,6 +11,9 @@ BLOCKED_PARAMS = {
   "BluetoothEnabled",
   "CompletedSunnylinkConsentVersion",
   "CompletedTrainingVersion",
+  "DoReboot",  # manager exits at once, even onroad
+  "DoShutdown",
+  "DoUninstall",
   "GithubUsername",  # Could grant SSH access
   "GithubSshKeys",   # Direct SSH key injection
   "HasAcceptedTerms",
@@ -22,4 +25,3 @@ BLOCKED_PARAMS = {
 
 def is_local_param(key: str) -> bool:
   return key.startswith("SunnylinkLocal")
-

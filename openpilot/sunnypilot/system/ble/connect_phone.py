@@ -48,6 +48,8 @@ def format_code(code: int) -> str:
 
 def device_identity() -> tuple[bytes, rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey]:
   key = serialization.load_pem_private_key(_private_key_pem(), password=None)
+  if not isinstance(key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey)):
+    raise RuntimeError("device key is neither RSA nor EC")
   return key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo), key
 
 
@@ -80,6 +82,14 @@ def write_request(params, action: str, phone: str | None = None) -> int:
     request["phone"] = phone
   params.put(REQUEST_KEY, request)
   return seq
+
+
+def remove_phone(params, spki: str):
+  # with Bluetooth off the daemon is not running, so nothing else is writing the grants
+  if params.get_bool("BluetoothAllowed"):
+    write_request(params, "remove", phone=spki)
+  else:
+    grants.save(params, [g for g in grants.load(params) if g["spki"] != spki])
 
 
 def read_window(params) -> dict | None:

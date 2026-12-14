@@ -10,8 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from openpilot.sunnypilot.system import connect_phone
-from openpilot.sunnypilot.system.ble import cpace, grants, link, noise
+from openpilot.sunnypilot.system.ble import connect_phone, cpace, grants, link, noise
 from openpilot.sunnypilot.system.ble.rpc import Rpc
 from openpilot.sunnypilot.system.ble.stream import Streams
 
@@ -28,7 +27,7 @@ MAX_WRONG = 5
 IDLE_SECONDS = 10.0
 TOTAL_SECONDS = 60.0
 ALLOW_SECONDS = 30.0
-PRE_AUTH = ("new", "start", "confirm")
+PRE_AUTH = ("new", "start", "confirm", "resumed")
 CEREMONY = ("start", "confirm", "decide", "keys")
 HELD = ("decide", "keys")  # the phone proved the code; the window waits on these
 
@@ -61,8 +60,8 @@ class _Link:
 
 
 class Engine:
-  def __init__(self, params, window, *, wifi: Callable | None = None, wall: Callable[[], float] = time.time,  # noqa: TID251 unix time: the app shows added and last_seen
-               stream_host: str = "127.0.0.1", telemetry=None):
+  def __init__(self, params, window, *, wifi: Callable | None = None, telemetry=None,
+               wall: Callable[[], float] = time.time):  # noqa: TID251 unix time: the app shows added and last_seen
     self._params = params
     self._window = window
     self._wall = wall
@@ -71,7 +70,7 @@ class Engine:
     self._fails = 0
     self._telemetry = telemetry
     self._rpc = Rpc(params, wifi, telemetry=telemetry)
-    self._streams = Streams(target_host=stream_host)
+    self._streams = Streams()
 
   def on_write(self, device: str, value: bytes, mtu: int, now: float) -> list[Action]:
     lk = self._links.get(device)
@@ -92,7 +91,7 @@ class Engine:
       if msg is None:
         return []
       return self._message(lk, msg, now)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
       return self._drop(lk)
 
   def on_disconnect(self, device: str):
@@ -139,7 +138,7 @@ class Engine:
   def on_stream_ready(self, fd: int, readable: bool, writable: bool) -> list[Action]:
     return self._stream_actions(self._streams.on_socket_ready(fd, readable, writable))
 
-  def prompt(self, now: float) -> dict | None:
+  def prompt(self) -> dict | None:
     lk = next((o for o in self._links.values() if o.phase == "decide"), None)
     if lk is None:
       return None
@@ -147,6 +146,9 @@ class Engine:
 
   def connected(self) -> int:
     return sum(1 for lk in self._links.values() if lk.phase == "session")
+
+  def has_links(self) -> bool:
+    return bool(self._links)
 
   def answer(self, allow: bool, now: float) -> list[Action]:
     lk = next((o for o in self._links.values() if o.phase == "decide"), None)
@@ -179,13 +181,19 @@ class Engine:
       if not inner:
         return self._drop(lk)
       typ, body = inner[0], inner[1:]
+      acts: list[Action] = []
+      if lk.phase == "resumed":
+        # a replayed RESUME_1 never gets this far: only the phone holds the transport keys
+        lk.phase = "session"
+        self._touch(lk.grant)
+        acts = self._drop_grant(lk.grant, keep=lk)
       if lk.phase == "keys" and typ == PHONE_KEYS:
         return self._phone_keys(lk, body, now)
       if lk.phase == "session" and typ == RPC:
-        return self._rpc_request(lk, body, now)
+        return acts + self._rpc_request(lk, body, now)
       if lk.phase == "session" and typ == STREAM:
-        return self._stream_actions(self._streams.handle(lk.device, body, now))
-      return self._drop(lk)
+        return acts + self._stream_actions(self._streams.handle(lk.device, body, now))
+      return acts + self._drop(lk)
     typ, body = msg[0], msg[1:]
     if lk.phase == "new" and typ == CONNECT_START:
       return self._start(lk, body, now)
@@ -215,6 +223,7 @@ class Engine:
     return self._plain(lk, CONNECT_WINDOW, lk.window_body)
 
   def _pake(self, lk: _Link, body: bytes) -> list[Action]:
+    assert lk.cp is not None
     if len(body) != 32:
       return self._drop(lk)
     try:
@@ -226,6 +235,7 @@ class Engine:
     return self._plain(lk, PAKE_B, lk.yb)
 
   def _confirm(self, lk: _Link, body: bytes, now: float) -> list[Action]:
+    assert lk.cp is not None and lk.reasm is not None
     if len(body) != 64:
       return self._drop(lk)
     if not lk.cp.check(lk.isk, lk.ya, body):
@@ -268,17 +278,20 @@ class Engine:
     return self._grant(lk)
 
   def _grant(self, lk: _Link) -> list[Action]:
+    phone = lk.phone
+    assert phone is not None
     wall = int(self._wall())
     saved = grants.load(self._params)
-    old = next((g for g in saved if g["spki"] == lk.phone["spki"]), None)
+    old = next((g for g in saved if g["spki"] == phone["spki"]), None)
     kept = [g for g in saved if g is not old]
-    kept.append(lk.phone | {"added": old["added"] if old else wall, "last_seen": wall})
+    kept.append(phone | {"added": old["added"] if old else wall, "last_seen": wall})
     grants.save(self._params, kept)
     self._window.cancel("granted")
-    lk.grant, lk.phone, lk.phase = lk.phone["spki"], None, "session"
+    lk.grant, lk.phone, lk.phase = phone["spki"], None, "session"
     return self._drop_grant(lk.grant, keep=lk) + self._record(lk, GRANT_RESULT, bytes([GRANT_ADDED]))
 
   def _resume(self, lk: _Link, body: bytes, now: float) -> list[Action]:
+    assert lk.reasm is not None
     if len(body) != RESUME_1_LEN:
       return self._drop(lk)
     static = grants.static_private(self._params)
@@ -294,9 +307,8 @@ class Engine:
       send, recv = hs.split()
       lk.records = link.Records(send, recv, lk.link_id)
       lk.reasm.cap = link.SESSION_CAP
-      lk.grant, lk.phase, lk.last = g["spki"], "session", now
-      self._touch(g["spki"])
-      return self._drop_grant(lk.grant, keep=lk) + self._plain(lk, RESUME_2, reply)
+      lk.grant, lk.phase, lk.last = g["spki"], "resumed", now
+      return self._plain(lk, RESUME_2, reply)
     # BlueZ disconnects seconds after the request, by which time the phone may have resumed on this link with another key
     acts = self._plain(lk, ERROR, bytes([ERR_UNKNOWN_PHONE]))
     self._links[lk.device] = _Link(lk.device, connected=lk.connected, last=now, mtu=lk.mtu, link_id=lk.link_id)
@@ -334,6 +346,7 @@ class Engine:
     return self._send(lk, bytes([typ]) + body)
 
   def _record(self, lk: _Link, typ: int, body: bytes) -> list[Action]:
+    assert lk.records is not None
     return self._send(lk, lk.records.seal(bytes([typ]) + body))
 
   def _error(self, lk: _Link, code: int) -> list[Action]:

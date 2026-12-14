@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
 from openpilot.sunnypilot.sunnylink.api import UNREGISTERED_SUNNYLINK_DONGLE_ID
-from openpilot.sunnypilot.system.connect_phone import phone_indicator, read_status
+from openpilot.sunnypilot.system.ble.connect_phone import phone_indicator, read_status
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr_noop
 

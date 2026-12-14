@@ -5,7 +5,6 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import errno
-import select
 import selectors
 import socket
 from collections import deque
@@ -29,6 +28,7 @@ MAX_DATA_CHUNK = 1_024
 MAX_STREAMS_PER_DEVICE = 8
 OPEN_TIMEOUT = 5.0
 ALLOWED_PORTS = (22,)
+TARGET_HOST = "127.0.0.1"
 
 
 @dataclass(eq=False)
@@ -54,21 +54,19 @@ class _TcpStream:
 
 
 class Streams:
-  def __init__(self, target_host: str = "127.0.0.1"):
-    self._target_host = target_host
+  def __init__(self):
     self._streams: dict[tuple[str, int], _TcpStream] = {}
     self._by_fd: dict[int, _TcpStream] = {}
-
-  def has_streams(self) -> bool:
-    return bool(self._streams)
 
   def selector_entries(self) -> list[tuple[int, int]]:
     entries: list[tuple[int, int]] = []
     for st in self._streams.values():
-      events = selectors.EVENT_READ
+      # no read interest without phone credit: a readable socket would wake the loop for nothing
+      events = selectors.EVENT_READ if st.peer_window > 0 and not st.connecting else 0
       if st.want_write:
         events |= selectors.EVENT_WRITE
-      entries.append((st.fd, events))
+      if events:
+        entries.append((st.fd, events))
     return entries
 
   def handle(self, device: str, body: bytes, now: float) -> list[tuple[str, bytes]]:
@@ -174,22 +172,13 @@ class Streams:
     sock.setblocking(False)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     try:
-      err = sock.connect_ex((self._target_host, port))
+      err = sock.connect_ex((TARGET_HOST, port))
     except OSError as e:
       sock.close()
       return [(device, _err(stream_id, ERR_REFUSED, str(e)))]
     if err not in (0, errno.EINPROGRESS, errno.EALREADY, errno.EWOULDBLOCK):
       sock.close()
       return [(device, _err(stream_id, ERR_REFUSED, f"connect failed ({err})"))]
-
-    if err != 0:
-      _, writable, _ = select.select([], [sock], [], 0.05)
-      if writable:
-        so_err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
-        if so_err != 0:
-          sock.close()
-          return [(device, _err(stream_id, ERR_REFUSED, f"connect failed ({so_err})"))]
-        err = 0
 
     st = _TcpStream(
       device=device,

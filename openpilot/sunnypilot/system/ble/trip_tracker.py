@@ -28,37 +28,6 @@ def _approx_dist_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
   return math.hypot(dlat, dlng)
 
 
-def derive_engagement_status(
-  ss_state: int | str,
-  ss_enabled: bool,
-  mads_available: bool,
-  mads_enabled: bool,
-  mads_state: int | str,
-  override_long: bool = False,
-) -> str:
-  """Derive engagement status matching UIStateSP.update_status without importing raylib."""
-  if ss_state in ("preEnabled", 1):
-    return "override"
-
-  if ss_state in ("overriding", 4):
-    if not mads_available or override_long:
-      return "override"
-
-  if mads_state in ("paused", "overriding", 1, 4):
-    return "override"
-
-  if not mads_available:
-    return "engaged" if ss_enabled else "disengaged"
-
-  if not mads_enabled and not ss_enabled:
-    return "disengaged"
-  if mads_enabled and ss_enabled:
-    return "engaged"
-  if mads_enabled:
-    return "lat_only"
-  return "long_only"
-
-
 @dataclass
 class _Trip:
   id: str
@@ -116,7 +85,7 @@ class TripTracker:
 
     if not started:
       if self._trip is not None and self._trip.state == "active":
-        self._end_trip(now)
+        self._end_trip()
         return True
       self._last_now = None
       return False
@@ -147,10 +116,8 @@ class TripTracker:
       else:
         trip.segments.append([status, dist, dt])
         if len(trip.segments) > MAX_SEGMENTS:
-          # Merge the two oldest segments into one to bound payload size
-          first = trip.segments.pop(0)
-          trip.segments[0][1] += first[1]
-          trip.segments[0][2] += first[2]
+          # merging into a neighbor would relabel its status; trip.dist and trip.time keep the totals
+          trip.segments.pop(0)
 
     if status != self._last_status:
       transitioned = True
@@ -231,7 +198,7 @@ class TripTracker:
     self._last_status = status
     self._last_hard_brake_at = now - HARD_BRAKE_COOLDOWN
 
-  def _end_trip(self, now: float) -> None:
+  def _end_trip(self) -> None:
     trip = self._trip
     if trip is None:
       return

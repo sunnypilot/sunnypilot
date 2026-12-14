@@ -11,12 +11,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from openpilot.cereal import messaging
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.system.ble.trip_tracker import TripTracker, derive_engagement_status
+from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
+from openpilot.sunnypilot.system.ble.trip_tracker import TripTracker
 
 AVAILABLE_TOPICS = ("trip", "driving")
 MIN_HZ = 0.2
-MAX_HZ = 5.0
+MAX_HZ = 1.0  # the daemon drains on its 1 Hz tick
 DEFAULT_HZ = 1.0
 WORKER_PERIOD = 0.1  # 10 Hz
 
@@ -43,7 +45,7 @@ class TelemetryHub:
   def wakeup_fd(self) -> int:
     return self._r_fd
 
-  def drain_wakeup(self) -> None:
+  def _drain_wakeup(self) -> None:
     while True:
       try:
         if not os.read(self._r_fd, 64):
@@ -53,20 +55,13 @@ class TelemetryHub:
       except OSError:
         break
 
-  def close(self) -> None:
-    for fd in (self._r_fd, self._w_fd):
-      try:
-        os.close(fd)
-      except OSError:
-        pass
-
   def _wake(self) -> None:
     try:
       os.write(self._w_fd, b"\x01")
     except (BlockingIOError, OSError):
       pass
 
-  def subscribe(self, device: str, topics: dict, now: float) -> dict[str, float]:
+  def subscribe(self, device: str, topics: dict) -> dict[str, float]:
     subscribed: dict[str, float] = {}
     with self._lock:
       dev_subs = self._subs.setdefault(device, {})
@@ -103,6 +98,10 @@ class TelemetryHub:
       if not dev_subs:
         self._subs.pop(device, None)
 
+  def has_subscribers(self) -> bool:
+    with self._lock:
+      return bool(self._subs)
+
   def remove_device(self, device: str) -> None:
     with self._lock:
       self._subs.pop(device, None)
@@ -122,7 +121,7 @@ class TelemetryHub:
       self._wake()
 
   def drain(self, now: float) -> list[tuple[str, bytes]]:
-    self.drain_wakeup()
+    self._drain_wakeup()
     out: list[tuple[str, bytes]] = []
     ts_ms = int(self._wall() * 1000)
     with self._lock:
@@ -168,18 +167,6 @@ class CerealTelemetryWorker:
       self._thread = None
 
   def _run(self) -> None:
-    try:
-      import cereal.messaging as messaging
-    except ImportError:
-      try:
-        import openpilot.cereal.messaging as messaging
-      except Exception:
-        cloudlog.exception("ble telemetry: failed to import cereal.messaging")
-        return
-    except Exception:
-      cloudlog.exception("ble telemetry: failed to import cereal.messaging")
-      return
-
     sm = messaging.SubMaster([
       "deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents", "gpsLocationExternal", "gpsLocation",
     ])
@@ -201,36 +188,12 @@ class CerealTelemetryWorker:
               bearing_deg = float(gps.bearingDeg)
               break
 
-        if sm.valid["selfdriveState"] and sm.valid["selfdriveStateSP"]:
-          ss = sm["selfdriveState"]
-          ss_sp = sm["selfdriveStateSP"]
-          events = sm["onroadEvents"] if sm.valid["onroadEvents"] else ()
-          override_long = any(e.overrideLongitudinal for e in events)
-          status = derive_engagement_status(
-            ss_state=str(ss.state),
-            ss_enabled=bool(ss.enabled),
-            mads_available=bool(ss_sp.mads.available),
-            mads_enabled=bool(ss_sp.mads.enabled),
-            mads_state=str(ss_sp.mads.state),
-            override_long=override_long,
-          )
-        elif sm.valid["selfdriveState"]:
-          ss = sm["selfdriveState"]
-          status = derive_engagement_status(
-            ss_state=str(ss.state),
-            ss_enabled=bool(ss.enabled),
-            mads_available=False,
-            mads_enabled=False,
-            mads_state="disabled",
-          )
-        else:
-          status = "disengaged"
+        status = engagement_status(sm["selfdriveState"], sm["selfdriveStateSP"], sm["onroadEvents"]) if sm.valid["selfdriveState"] else "disengaged"
 
         transitioned = self._tracker.update(
           now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng, bearing_deg=bearing_deg,
         )
-        snap = self._tracker.snapshot()
-        self._hub.update_topic("trip", snap, force_push=transitioned)
+        self._hub.update_topic("trip", self._tracker.snapshot(), force_push=transitioned)
 
         if started and cs is not None:
           self._hub.update_topic("driving", {

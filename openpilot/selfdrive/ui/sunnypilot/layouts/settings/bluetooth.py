@@ -7,10 +7,10 @@ See the LICENSE.md file in the root directory for more details.
 
 import time
 
-from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.connect_phone import ConnectPhoneLayout
+from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.system.ble import grants
-from openpilot.sunnypilot.system.connect_phone import write_request
+from openpilot.sunnypilot.system.ble.connect_phone import remove_phone
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -37,8 +37,6 @@ def _fit_name(name: str) -> str:
 class BluetoothLayout(Widget):
   def __init__(self):
     super().__init__()
-    self._params = Params()
-
     self._bluetooth_toggle = toggle_item_sp(
       title=lambda: tr("Bluetooth"),
       description=lambda: tr("Allow phones to connect to this device over Bluetooth."),
@@ -56,15 +54,12 @@ class BluetoothLayout(Widget):
 
     self._scroller = Scroller([self._bluetooth_toggle, self._connect_phone_button], line_separator=True, spacing=0)
 
-  def _bluetooth_on(self) -> bool:
-    return self._bluetooth_toggle.action_item.get_state()
-
   def _update_state(self):
     now = time.monotonic()
     if now - self._last_poll < POLL_INTERVAL:
       return
     self._last_poll = now
-    phones = grants.load(self._params)
+    phones = grants.load(ui_state.params)
     if phones != self._grants:
       self._grants = phones
       self._rebuild_phone_items()
@@ -74,7 +69,6 @@ class BluetoothLayout(Widget):
       self._scroller._items.remove(item)
     self._phone_items = [self._phone_item(phone) for phone in self._grants or []]
     for item in self._phone_items:
-      item.set_visible(self._bluetooth_on)
       self._scroller.add_widget(item)
 
   def _phone_item(self, phone: dict):
@@ -84,7 +78,7 @@ class BluetoothLayout(Widget):
   def _remove(self, spki: str, name: str):
     def done(result: DialogResult):
       if result == DialogResult.CONFIRM:
-        write_request(self._params, "remove", phone=spki)
+        remove_phone(ui_state.params, spki)
     gui_app.push_widget(ConfirmDialog(tr("Remove \"{}\"?").format(name), tr("Remove"), tr("Cancel"), callback=done))
 
   def _render(self, rect):

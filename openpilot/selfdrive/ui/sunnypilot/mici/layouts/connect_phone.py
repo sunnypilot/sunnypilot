@@ -12,7 +12,7 @@ from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton, BigDialog
 from openpilot.selfdrive.ui.ui_state import device, ui_state
-from openpilot.sunnypilot.system.connect_phone import WINDOW_SECONDS, format_code, read_window, write_request
+from openpilot.sunnypilot.system.ble.connect_phone import WINDOW_SECONDS, format_code, read_window, write_request
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.mici_setup import GreyBigButton
@@ -72,15 +72,17 @@ class ConnectPhoneDialog(NavWidget):
   def show_event(self):
     super().show_event()
     device.set_override_interactive_timeout(INTERACTIVE_TIMEOUT)
+    # a tick, not _update_state: it has to keep polling while the Allow dialog is on top
+    gui_app.add_nav_stack_tick(self._tick)
 
   def hide_event(self):
     super().hide_event()
+    gui_app.remove_nav_stack_tick(self._tick)
     device.set_override_interactive_timeout(None)
     if not self._closing:
       self._cancel()
 
-  def _update_state(self):
-    super()._update_state()
+  def _tick(self):
     if self._closing:
       return
     now = time.monotonic()
@@ -99,21 +101,30 @@ class ConnectPhoneDialog(NavWidget):
         if now - self._lost_since > LOST_SECONDS:
           self._finish(None)
       elif now - self._opened_at > START_TIMEOUT:
-        self._cancel()
-        self._finish(tr("bluetooth did not start"))
+        self._start_failed()
       return
     self._lost_since = None
     self._window = window
+    if window.get("state") == "starting" and now - self._opened_at > START_TIMEOUT:
+      self._start_failed()
+      return
     prompt = window.get("prompt") or {}
     if prompt.get("step") == "allow" and self._check_shown_for != prompt.get("until"):
       self._check_shown_for = prompt.get("until")
       gui_app.push_widget(ConnectPhoneCheckDialog(prompt.get("check", ""), self._params))
+    elif prompt.get("step") != "allow" and self._check_shown_for is not None:
+      self._check_shown_for = None
+      gui_app.pop_widgets_to(self, instant=True)
     if window.get("state") == "closed":
       self._finish(_closed_message(window.get("reason", "")))
     elif window.get("state") == "open":
       self._was_open = True
       if not window.get("held") and now >= window["deadline"]:
         self._finish(_closed_message("timeout"))
+
+  def _start_failed(self) -> None:
+    self._cancel()
+    self._finish(tr("bluetooth did not start"))
 
   def _cancel(self) -> None:
     if not self._closing:
@@ -199,4 +210,6 @@ class ConnectPhoneCheckDialog(NavScroller):
                                 allow, deny])
 
   def _answer(self, action: str) -> None:
-    self.dismiss(lambda: write_request(self._params, action))
+    def write():
+      write_request(self._params, action)
+    self.dismiss(write)

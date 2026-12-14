@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 MORE = 0x01
-PAKE_SUITE = 1  # CPACE-X25519-SHA512; 0 is a development build with no PAKE
+PAKE_SUITE = 1  # CPACE-X25519-SHA512
 MTU_MIN = 23
 FRAME_HEADER = 3
 MAX_ATT_VALUE = 512  # Bluetooth caps an attribute value at 512 bytes whatever the MTU
