@@ -84,6 +84,13 @@ CCNC_PORT_SUPPORTED: dict[str, tuple[str, set[bytes]]] = {
     b'\xf1\x00NE1NMFC  AT USA LHD 1.00 1.04 99211-NI000 231219',
     b'\xf1\x00NE1N RDR -----      1.00 1.00 99110-NI000         ',
   }),
+  "KIA_K4_2025": ("Kia K4 2025-26", {
+    b'\xf1\x00CL4 MFC  AT CAN LHD 1.00 1.02 99210-GG000 240708',
+    b'\xf1\x00CL4 MFC  AT USA LHD 1.00 1.02 99210-GG000 240708',
+    b'\xf1\x00CL4 MFC  AT USA LHD 1.00 1.04 99210-GG100 251205',
+    b'\xf1\x00CL4_ RDR -----      1.00 1.01 99110-GG000         ',
+    b'\xf1\x00CL4_ RDR -----      1.00 1.01 99110-GG100         ',
+  }),
 }
 
 
