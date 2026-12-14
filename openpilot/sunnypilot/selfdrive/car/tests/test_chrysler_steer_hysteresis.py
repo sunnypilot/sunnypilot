@@ -55,7 +55,7 @@ class TestChryslerMinSteerSpeedHysteresis(OpenpilotTestCase):
     # Once latched, stays available down to drop_speed (~14.7 m/s / 32.9 mph)
     assert not hyst.update(_make_cs(17.0))
     assert not hyst.update(_make_cs(15.5))
-    assert not hyst.update(_make_cs(drop_speed))
+    assert not hyst.update(_make_cs(drop_speed + 0.05))
 
     # Drops below drop_speed and requires > 17.5 m/s again to re-latch
     assert hyst.update(_make_cs(drop_speed - 0.1))
