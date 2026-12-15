@@ -106,17 +106,31 @@ class ModularAssistiveDrivingSystem:
     self.events_sp.add(new_event)
 
   def _ignition_on(self) -> bool:
-    """False when the car is powering down — panda clears lateral before MADS state catches up."""
+    """False when the car is powering down — panda clears lateral before MADS state catches up.
+
+    SubMaster exposes .seen. Unit tests pass a dict of only the messages they set;
+    a missing message means ignition is still on, same as an unseen SubMaster slot.
+    """
     sm = self.selfdrive.sm
-    if sm.seen['deviceState'] and not sm['deviceState'].started:
-      return False
-    if sm.seen['pandaStates']:
-      return any(
-        (ps.ignitionLine or ps.ignitionCan)
-        for ps in sm['pandaStates']
-        if ps.safetyModel not in IGNORED_SAFETY_MODES
-      )
-    return True
+    seen = getattr(sm, "seen", None)
+    if seen is not None:
+      if seen['deviceState'] and not sm['deviceState'].started:
+        return False
+      if not seen['pandaStates']:
+        return True
+      pandas = sm['pandaStates']
+    else:
+      device = sm.get('deviceState') if isinstance(sm, dict) else None
+      if device is not None and not device.started:
+        return False
+      if not isinstance(sm, dict) or 'pandaStates' not in sm:
+        return True
+      pandas = sm['pandaStates']
+    return any(
+      (ps.ignitionLine or ps.ignitionCan)
+      for ps in pandas
+      if ps.safetyModel not in IGNORED_SAFETY_MODES
+    )
 
   def data_sample(self):
     # When the safety and selfdrived do not agree on controls_allowed_lateral
