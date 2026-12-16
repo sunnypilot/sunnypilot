@@ -404,7 +404,7 @@ function op_switch() {
   git submodule deinit --all --force
   "${git_nolfs[@]}" reset --hard "${REMOTE}/${BRANCH}"
   git clean -df
-  git submodule update --init --recursive --depth 1
+  git -c 'remote.origin.fetch=^refs/heads/*' submodule update --init --recursive --depth 1
   git submodule foreach git reset --hard
   git submodule foreach git clean -df
 
