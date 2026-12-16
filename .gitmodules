@@ -16,6 +16,7 @@
 [submodule "tinygrad"]
   path = tinygrad_repo
   url = https://github.com/sunnypilot/tinygrad.git
+  shallow = true
 [submodule "sunnypilot/neural_network_data"]
 	path = openpilot/sunnypilot/neural_network_data
   url = https://github.com/sunnypilot/neural-network-data.git
