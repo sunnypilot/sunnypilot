@@ -27,7 +27,6 @@ class DriverCameraSetupDialog(BaseCabinCameraDialog):
     self.driver_state_renderer = DriverStateRenderer(inset=True)
     self.driver_state_renderer.set_rect(rl.Rectangle(0, 0, 120, 120))
     self.driver_state_renderer.load_icons()
-    self.driver_state_renderer.set_force_active(True)
 
   def _render(self, rect):
     rl.begin_scissor_mode(int(rect.x), int(rect.y), int(rect.width), int(rect.height))
@@ -130,6 +129,7 @@ class TrainingGuideDMTutorial(NavWidget):
 
     dm_state = ui_state.sm["driverMonitoringState"]
     driver_data = self._dialog.driver_state_renderer.get_driver_data()
+    self._dialog.driver_state_renderer.set_force_active(dm_state.visionPolicyState.faceDetected)
 
     if len(driver_data.faceOrientation) == 3:
       pitch, yaw, _ = driver_data.faceOrientation

@@ -7,6 +7,8 @@ See the LICENSE.md file in the root directory for more details.
 import base64
 
 import raylib_nb as rl
+from openpilot.common.params import Params
+from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
@@ -24,6 +26,7 @@ class SunnylinkPairingDialog(PairingDialog):
 
   def __init__(self, sponsor_pairing: bool = False):
     PairingDialog.__init__(self)
+    self._params = Params()
     self._sponsor_pairing = sponsor_pairing
     self._is_paired_prev = ui_state.sunnylink_state.is_paired()
 
@@ -32,7 +35,7 @@ class SunnylinkPairingDialog(PairingDialog):
 
     if self._sponsor_pairing:
       try:
-        sl_dongle_id = self.params.get("SunnylinkDongleId") or UNREGISTERED_SUNNYLINK_DONGLE_ID
+        sl_dongle_id = self._params.get("SunnylinkDongleId") or UNREGISTERED_SUNNYLINK_DONGLE_ID
         token = SunnylinkApi(sl_dongle_id).get_token()
         inner_string = f"1|{sl_dongle_id}|{token}"
         payload_bytes = base64.b64encode(inner_string.encode('utf-8')).decode('utf-8')
@@ -41,6 +44,15 @@ class SunnylinkPairingDialog(PairingDialog):
         cloudlog.exception("Failed to get pairing token")
 
     return qr_string
+
+  def _generate_qr_code(self) -> None:
+    try:
+      if self.qr_texture and self.qr_texture.id != 0:
+        rl.unload_texture(self.qr_texture)
+      self.qr_texture = make_texture(self._get_pairing_url())
+    except Exception:
+      cloudlog.exception("QR code generation failed")
+      self.qr_texture = None
 
   def _update_state(self):
     is_paired = ui_state.sunnylink_state.is_paired()
