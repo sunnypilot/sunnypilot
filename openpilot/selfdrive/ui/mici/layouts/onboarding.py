@@ -219,10 +219,12 @@ class TrainingGuideRecordFront(NavScroller):
 
     def on_accept():
       ui_state.params.put_bool("RecordFront", True)
+      ui_state.params.put_bool("AutoUploadDriverCamera", True)
       continue_callback()
 
     def on_decline():
       ui_state.params.put_bool("RecordFront", False)
+      ui_state.params.put_bool("AutoUploadDriverCamera", False)
       continue_callback()
 
     self._accept_button = BigConfirmationCircleButton("allow data uploading", gui_app.texture("icons_mici/setup/driver_monitoring/dm_check.png", 64, 64),

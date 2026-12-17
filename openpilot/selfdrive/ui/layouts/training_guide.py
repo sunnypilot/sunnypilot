@@ -534,6 +534,7 @@ class TrainingGuide(Widget):
 
   def _record_front(self, record: bool):
     ui_state.params.put_bool("RecordFront", record, block=True)
+    ui_state.params.put_bool("AutoUploadDriverCamera", record, block=True)
     self._next()
 
   def _render(self, rect: rl.Rectangle):

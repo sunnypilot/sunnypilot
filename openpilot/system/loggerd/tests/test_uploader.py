@@ -163,6 +163,23 @@ class TestUploader(UploaderTestCase):
     upload_candidates = {candidate[2] for candidate in uploader.list_upload_files(metered=False)}
     assert upload_candidates.isdisjoint(map(str, f_paths)), "Uploaded file selected again"
 
+  def test_driver_camera_upload_follows_setting(self):
+    self.params.put_bool("AutoUploadDriverCamera", False, block=True)
+    self.gen_files(boot=False)
+    uploader = Uploader("0000000000000000", Paths.log_root())
+
+    names = {name for name, _, _ in uploader.list_upload_files(metered=False)}
+    assert "dcamera.hevc" not in names
+    assert {"qlog", "rlog", "fcamera.hevc"} <= names
+
+    self.params.put_bool("AutoUploadDriverCamera", True, block=True)
+    try:
+      names = {name for name, _, _ in uploader.list_upload_files(metered=False)}
+      assert "dcamera.hevc" in names
+      assert {"qlog", "rlog", "fcamera.hevc"} <= names
+    finally:
+      self.params.put_bool("AutoUploadDriverCamera", False, block=True)
+
   def test_clear_locks_on_startup(self, mocker):
     f_paths = self.gen_files(lock=True, boot=False)
     locks_cleared = threading.Event()

@@ -179,16 +179,21 @@ class DeviceLayoutMici(NavScroller):
     self._power_off_btn.set_visible(lambda: not ui_state.ignition)
 
     self._metric_toggle = BigToggle("use metric units", initial_state=ui_state.params.get_bool("IsMetric"), toggle_callback=self._on_metric_toggle)
-    record_front = BigParamControl("record & upload cabin camera", "RecordFront",
+    record_front = BigParamControl("record driver camera", "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
-                                   toggle_callback=restart_needed_callback, description="Upload cabin camera data to help improve driver monitoring.")
+                                   toggle_callback=restart_needed_callback,
+                                   description="Record video from the driver camera on the device. Upload videos from the sunnylink app when you choose.")
     record_front.set_enabled(False if ui_state.params.get_bool("RecordFrontLock") else (lambda: not ui_state.engaged))
+    upload_front = BigParamControl("auto-upload driver camera", "AutoUploadDriverCamera",
+                                   description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
+                                   description="Automatically upload recorded driver camera videos to comma Connect.")
+    upload_front.set_enabled(lambda: not ui_state.engaged)
     record_mic = BigParamControl("record & upload mic audio", "RecordAudio", description_icon=gui_app.texture("icons_mici/microphone.png", 64, 64),
                                  toggle_callback=restart_needed_callback,
                                  description="Record microphone audio while driving.\n" +
                                              "Audio is included in dashcam videos in sunnylink.")
     record_mic.set_enabled(lambda: not ui_state.engaged)
-    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic))
+    self._param_toggles = (("RecordFront", record_front), ("AutoUploadDriverCamera", upload_front), ("RecordAudio", record_mic))
 
     regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     regulatory_btn.set_click_callback(self._on_regulatory)
@@ -211,6 +216,7 @@ class DeviceLayoutMici(NavScroller):
       self._pairing_button,
       self._metric_toggle,
       record_front,
+      upload_front,
       record_mic,
       review_training_guide_btn,
       cabin_cam_btn,
