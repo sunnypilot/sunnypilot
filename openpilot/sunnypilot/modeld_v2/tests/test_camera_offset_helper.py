@@ -33,11 +33,16 @@ class TestCameraOffset(OpenpilotTestCase):
       def get(self, key, return_default=False): return self.v
       def put(self, key, v): self.v = v
 
-    for stored, used in ((0.2, 0.2), (-0.35, -0.35), (4.0, 0.0), (-35.0, 0.0), (float('nan'), 0.0), (None, 0.0)):
+    for stored, used in ((4.0, 0.0), (0.2, 0.2), (-0.35, -0.35), (-35.0, 0.0), (float('nan'), 0.0), (None, 0.0)):
       params = Params(stored)
       self.camera_offset.load_offset(params)
       assert self.camera_offset.camera_offset == used
       assert params.v == (stored if used == stored else 0.0)
+    assert self.camera_offset.actual_camera_offset == 0.0
+
+    helper = CameraOffsetHelper()
+    helper.load_offset(Params(0.2))
+    assert helper.actual_camera_offset == 0.2
 
   def test_smoothing(self):
     self.camera_offset.set_offset(0.2)
@@ -125,18 +130,3 @@ class TestCameraOffset(OpenpilotTestCase):
     expected_v_horizon = intrinsics_main[1, 2] - intrinsics_main[1, 1] * np.tan(pitch)
     np.testing.assert_almost_equal(shear[0, 1], self.camera_offset.actual_camera_offset / height, decimal=4)
     np.testing.assert_almost_equal(shear[0, 2], -self.camera_offset.actual_camera_offset / height * expected_v_horizon, decimal=4)
-
-  def test_first_load_offset_initializes_actual_offset(self):
-    class Params:
-      def __init__(self, value):
-        self.value = value
-      def get(self, key, return_default=False):
-        return self.value
-      def put(self, key, value):
-        self.value = value
-
-    self.camera_offset.load_offset(Params(-0.08))
-    self.assertEqual(self.camera_offset.actual_camera_offset, -0.08)
-    self.camera_offset.load_offset(Params(-0.04))
-    self.assertEqual(self.camera_offset.actual_camera_offset, -0.08)
-    self.assertEqual(self.camera_offset.camera_offset, -0.04)
