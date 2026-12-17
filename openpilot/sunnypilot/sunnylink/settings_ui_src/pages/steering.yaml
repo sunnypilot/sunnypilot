@@ -220,7 +220,7 @@ sections:
       description: Select the version of Torque Control Tune to use.
       options:
       - value: ''
-        label: Default
+        label: Default (v1.0)
       - value: 1.0
         label: v1.0
       - value: 0.0
