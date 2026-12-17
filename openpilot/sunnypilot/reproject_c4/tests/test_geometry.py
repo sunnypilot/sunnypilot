@@ -1,5 +1,5 @@
 """
-Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
+Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
@@ -28,7 +28,6 @@ def off_axis(th):
 
 class TestGeometry(OpenpilotTestCase):
   def test_lens_round_trip(self):
-    # every lens out to its frame corners: each pixel's ray is a unit vector that lands back on the same pixel, so Newton has converged
     for rays_from_pixels, pixels_from_rays, lenses in LENS_TYPES:
       for name, (lens, wh) in lenses.items():
         with self.subTest(name):
@@ -39,13 +38,11 @@ class TestGeometry(OpenpilotTestCase):
           np.testing.assert_allclose(rays_from_pixels(np.array([lens["cx"], lens["cy"]]), lens), [0, 0, 1], atol=1e-15, rtol=0)
 
   def test_lens_shapes(self):
-    # with no distortion the lenses are the textbook ones: r = f * theta for a fisheye, r = f * tan(theta) for a pinhole
     th = np.radians(np.linspace(0, 80, 9))
     plain = {"f": 500.0, "cx": 10.0, "cy": 20.0}
     np.testing.assert_allclose(fisheye_pixels_from_rays(off_axis(th), plain | {"k": (0, 0, 0), "tc": 3.0})[:, 0], 10 + 500 * th)
     np.testing.assert_allclose(pinhole_pixels_from_rays(off_axis(th), plain | {"k1": 0.0})[:, 0], 10 + 500 * np.tan(th))
 
-    # with distortion they follow the formulas at the top of geometry.py
     k = (-0.02, 0.01, -0.003)
     fisheye_r = 500 * th * (1 + k[0] * th**2 + k[1] * th**4 + k[2] * th**6)
     np.testing.assert_allclose(fisheye_pixels_from_rays(off_axis(th), plain | {"k": k, "tc": 3.0}), np.stack([10 + fisheye_r, 20 + 0 * th], -1))
@@ -53,7 +50,6 @@ class TestGeometry(OpenpilotTestCase):
     x = np.tan(th)
     np.testing.assert_allclose(pinhole_pixels_from_rays(off_axis(th), plain | {"k1": -0.03}), np.stack([10 + 500 * x * (1 - 0.03 * x**2), 20 + 0 * th], -1))
 
-    # past tc the fisheye carries on in a straight line from where its polynomial ends, at the polynomial's slope there
     for name, (lens, _) in FISHEYES.items():
       with self.subTest(name):
         h = 1e-6
@@ -62,7 +58,6 @@ class TestGeometry(OpenpilotTestCase):
         self.assertAlmostEqual((r[2] - r[1]) / h / slope, 1, places=4)
         self.assertAlmostEqual((r[3] - r[1]) / 0.1 / slope, 1, places=4)
 
-    # a ray lands in the same direction from the image center as it points away from the axis, whichever way that is
     rng = np.random.default_rng(0)
     azimuth = rng.uniform(-np.pi, np.pi, 1000)
     for pixels_from_rays, max_angle, lenses in ((fisheye_pixels_from_rays, 100, FISHEYES), (pinhole_pixels_from_rays, 30, PINHOLES)):
@@ -75,8 +70,6 @@ class TestGeometry(OpenpilotTestCase):
           np.testing.assert_allclose(direction, np.stack([np.cos(azimuth), np.sin(azimuth)], -1), atol=1e-12, rtol=0)
 
   def test_fisheye_keeps_spreading_out(self):
-    # further off axis always lands further out, past the wides' frame corners (~109 deg comma 4, ~117 deg 3X), so no two
-    # directions share a pixel
     th = np.radians(np.linspace(0, 120, 2401))
     for name, (lens, _) in FISHEYES.items():
       with self.subTest(name):
@@ -84,17 +77,14 @@ class TestGeometry(OpenpilotTestCase):
         self.assertTrue((np.diff(r) > 0).all())
 
   def test_rot_from_rotvec(self):
-    # a rotation vector turns by its length in radians about its own direction, right-handed: a quarter turn about z takes x to y
     np.testing.assert_allclose(rot_from_rotvec([0, 0, np.pi / 2]) @ [1, 0, 0], [0, 1, 0], atol=1e-14, rtol=0)
     np.testing.assert_array_equal(rot_from_rotvec(np.zeros(3)), np.eye(3))
 
-    # a turn about one axis is the same rotation openpilot's rot_from_euler gives (roll, pitch, yaw are turns about x, y, z)
     for axis in range(3):
       rotvec = np.zeros(3)
       rotvec[axis] = 0.3
       np.testing.assert_allclose(rot_from_rotvec(rotvec), rot_from_euler(rotvec), atol=1e-14, rtol=0)
 
-    # any rotation vector gives a proper rotation that keeps its axis and turns a direction across it by its length, right-handed
     rng = np.random.default_rng(0)
     for v in rng.uniform(-1, 1, (50, 3)):
       R, angle = rot_from_rotvec(v), np.linalg.norm(v)
