@@ -12,6 +12,7 @@ import gc
 import os
 os.environ['GMMU'] = '0'
 from tinygrad.device import Device
+from tinygrad.tensor import Tensor
 import numpy as np
 import threading
 import time
@@ -148,6 +149,13 @@ class ModelState(ModelStateBase):
     self.run(dummy_frames, transforms, dummy_inputs)
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
+
+  def clear_turn_desire(self) -> None:
+    keep = np.ones(self.constants.DESIRE_LEN, dtype=np.float32)
+    keep[[log.Desire.turnLeft, log.Desire.turnRight]] = 0
+    for name, queue in self.adapter.input_queues.items():
+      if 'desire' in name and queue.shape[-1] == self.constants.DESIRE_LEN:
+        queue.assign(queue * Tensor(keep, device=queue.device)).realize()
 
   @property
   def mlsim(self) -> bool:
@@ -382,6 +390,7 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  turn_clear_pending = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -518,7 +527,14 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
+      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
+      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
+        turn_clear_pending = False
+        for turn_model in filter(None, (model, small_model)):
+          turn_model.clear_turn_desire()
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
