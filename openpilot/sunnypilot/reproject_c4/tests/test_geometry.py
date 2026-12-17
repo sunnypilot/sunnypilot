@@ -102,7 +102,7 @@ class TestGeometry(OpenpilotTestCase):
   def test_sample_points_rotation(self):
     center = [OS_NARROW["cx"], OS_NARROW["cy"]]
     wide_xy, narrow_xy = sample_points("narrow", center, 1.0, calib_from_rotvec([0, 0.02, 0]))
-    self.assertAlmostEqual((wide_xy[0] - AR_OX_WIDE_POP["cx"]) / (0.02 * AR_OX_WIDE_POP["f"]), 1, places=3)
+    self.assertAlmostEqual((wide_xy[0] - AR_OX_WIDE_POP["cx"]) / AR_OX_WIDE_POP["f"] / 0.02, 1, places=3)
     self.assertAlmostEqual(wide_xy[1], AR_OX_WIDE_POP["cy"], places=9)
     np.testing.assert_allclose(narrow_xy, [AR_OX_NARROW["cx"], AR_OX_NARROW["cy"]], atol=1e-9, rtol=0)
 
