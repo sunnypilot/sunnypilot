@@ -38,7 +38,7 @@ def main() -> NoReturn:
       if n == 0:
         continue
       level = buf[0]
-      record = buf[1:n].decode("utf-8")
+      record = buf[1:n].decode("utf-8", errors="replace")
       if level >= log_level:
         log_handler.emit(record)
 
