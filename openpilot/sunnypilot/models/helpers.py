@@ -5,11 +5,14 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+import ctypes.util
+import functools
 import hashlib
 import os
 import numpy as np
 
 from openpilot.cereal import custom
+from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
@@ -24,8 +27,18 @@ ModelManager = custom.ModelManagerSP
 ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
+  "cuda": "ModelManager_ActiveBundleCuda",
 }
 _LAST_VALIDATED_RAW: dict[str, dict | None] = {}
+
+
+@functools.cache
+def cuda_present() -> bool:
+  return not COMMA_HARDWARE and ctypes.util.find_library("cuda") is not None
+
+
+def small_source() -> str:
+  return "cuda" if cuda_present() else "qcom"
 
 
 def _compute_hash(file_path: str) -> str | None:
@@ -107,9 +120,9 @@ def _parse_active_bundle(raw_bundle) -> "custom.ModelManagerSP.ModelBundle | Non
   return None
 
 
-def get_selected_bundle(params: Params | None = None, source: str = "qcom") -> "custom.ModelManagerSP.ModelBundle | None":
+def get_selected_bundle(params: Params | None = None, source: str | None = None) -> "custom.ModelManagerSP.ModelBundle | None":
   params = params or Params()
-  return _parse_active_bundle(params.get(ACTIVE_BUNDLE_KEYS[source]))
+  return _parse_active_bundle(params.get(ACTIVE_BUNDLE_KEYS[source or small_source()]))
 
 
 def get_active_source(chestnut: bool | None = None, chestnut_active: bool | None = None,
@@ -118,7 +131,7 @@ def get_active_source(chestnut: bool | None = None, chestnut_active: bool | None
     chestnut = chestnut_present()
   state_valid = chestnut_active is not None or chestnut_loading is not None or offroad is not None
   big_active = chestnut and (not state_valid or chestnut_active or chestnut_loading or offroad)
-  return "chestnut" if big_active else "qcom"
+  return "chestnut" if big_active else small_source()
 
 
 def get_active_bundle(params: Params | None = None, *, chestnut: bool | None = None) -> "custom.ModelManagerSP.ModelBundle | None":

@@ -35,7 +35,7 @@ on:
         type: boolean
         default: true
       target_hardware:
-        description: 'Hardware target to compile for (qcom or chestnut)'
+        description: 'Hardware target to compile for (qcom, chestnut or cuda)'
         required: false
         type: string
         default: 'qcom'
@@ -117,6 +117,7 @@ on:
         options:
           - qcom
           - chestnut
+          - cuda
       hf_repo:
         description: 'Hugging Face dataset repository'
         required: false
@@ -129,7 +130,7 @@ on:
         default: 'sunnypilot/sunnypilot-models'
 env:
   RECOMPILED_DIR: recompiled${{ inputs.recompiled_dir }}
-  JSON_FILE: docs/docs/driving_models_${{ inputs.target_hardware == 'chestnut' && 'chestnut_v' || 'v' }}${{ inputs.json_version }}.json
+  JSON_FILE: docs/docs/driving_models_${{ inputs.target_hardware != 'qcom' && format('{0}_', inputs.target_hardware) || '' }}v${{ inputs.json_version }}.json
 
 jobs:
   build_model:

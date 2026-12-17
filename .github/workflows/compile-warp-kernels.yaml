@@ -21,6 +21,12 @@ jobs:
             prefix: big_driving_warp
             flags: DEV=MOCKUSB+AMD:LLVM FRAME_DEV=CPU FLOAT16=1 JIT_BATCH_SIZE=0 GMMU=0 CHECK_OOB=0 TC_OPT=2 TC_MIN_GLOBALS=32
             args: ''
+          - target: cuda
+            runs-on: ubuntu-24.04
+            prefix: cuda_driving_warp
+            flags: DEV=MOCK+CUDA:PTX:sm_72 FLOAT16=1 TRANSCENDENTAL=2 JIT_BATCH_SIZE=0 CACHELEVEL=0
+            args: ''
+            light: true
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +53,13 @@ jobs:
         if: matrix.target == 'chestnut'
         run: python3 -m pip install -q numpy zstandard
 
+      - name: Install gpuocelot for the cuda mock
+        if: matrix.target == 'cuda'
+        run: |
+          sudo curl --output-dir /usr/local/lib -fLO https://github.com/tinygrad/gpuocelot/releases/download/v0.2.0/libgpuocelot.so
+          sudo ldconfig
+          python3 -m pip install -q numpy zstandard
+
       - name: Compile Warp Kernels
         run: |
           export PYTHONPATH="${{ github.workspace }}/tinygrad_repo:${{ github.workspace }}"
@@ -59,9 +72,14 @@ jobs:
             echo "Compiling $WARP_PKL"
             env ${{ matrix.flags }} python3 openpilot/sunnypilot/modeld_v2/compile_warp.py \
               --frame ${FRAME_PARAM} --warp-to ${MODEL_SIZE} ${{ matrix.args }} --output "${WARP_PKL}"
+            if [ "${{ matrix.light }}" = "true" ]; then
+              env ${{ matrix.flags }} python3 openpilot/sunnypilot/modeld_v2/compile_warp.py --light \
+                --frame ${FRAME_PARAM} --warp-to ${MODEL_SIZE} ${{ matrix.args }} --output "${WARP_PKL/_warp_/_lightwarp_}"
+            fi
           done
 
       - name: Replay their check frames on the mock and require the result bit for bit
+        if: matrix.target != 'cuda'
         env:
           DEV: ${{ matrix.target == 'chestnut' && 'MOCKUSB+AMD' || 'MOCK+QCOM' }}
           PYTHONPATH: ${{ github.workspace }}/tinygrad_repo:${{ github.workspace }}
@@ -70,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: warps-${{ matrix.target }}
-          path: ${{ env.WARP_DIR }}/${{ matrix.prefix }}_*_tinygrad.pkl
+          path: ${{ env.WARP_DIR }}/${{ matrix.target == 'cuda' && 'cuda_driving_*warp' || matrix.prefix }}_*_tinygrad.pkl
           if-no-files-found: error
 
   create_pr:

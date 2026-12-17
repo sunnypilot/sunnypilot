@@ -34,7 +34,7 @@ on:
         type: string
         default: ''
       target_hardware:
-        description: 'Hardware target to compile for (qcom or chestnut)'
+        description: 'Hardware target to compile for (qcom, chestnut or cuda)'
         required: false
         type: string
         default: 'qcom'
@@ -66,6 +66,7 @@ on:
         options:
           - qcom
           - chestnut
+          - cuda
         default: 'qcom'
 
 
@@ -174,7 +175,7 @@ jobs:
           if-no-files-found: error
 
   build_model:
-    runs-on: ${{ inputs.target_hardware == 'chestnut' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.target_hardware == 'qcom' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     needs: get_model
     env:
       MODEL_NAME: ${{ inputs.custom_name || inputs.upstream_branch }} (${{ needs.get_model.outputs.model_date }})
@@ -200,10 +201,17 @@ jobs:
         run: python3 -m pip install -q numpy zstandard
 
       - name: Set up the qcom mock
-        if: inputs.target_hardware != 'chestnut'
+        if: inputs.target_hardware == 'qcom'
         uses: ./.github/workflows/setup-qcom-mock
         with:
           hf_token: ${{ secrets.HF_TOKEN }}
+
+      - name: Install gpuocelot for the cuda mock
+        if: inputs.target_hardware == 'cuda'
+        run: |
+          sudo curl --output-dir /usr/local/lib -fLO https://github.com/tinygrad/gpuocelot/releases/download/v0.2.0/libgpuocelot.so
+          sudo ldconfig
+          python3 -m pip install -q numpy zstandard
 
       - name: Download model artifacts
         uses: actions/download-artifact@v4
@@ -226,6 +234,10 @@ jobs:
             export CHESTNUT=1
             TG_FLAGS="DEBUG=1 DEV=MOCKUSB+AMD:LLVM FRAME_DEV=CPU FLOAT16=1 GMMU=0 TC_OPT=2 TC_MIN_GLOBALS=32"
             OUTPUT_PKL="${{ env.MODELS_DIR }}/big_driving_tinygrad.pkl"
+          elif [ "${{ inputs.target_hardware }}" == "cuda" ]; then
+            echo "CUDA build"
+            TG_FLAGS="DEV=MOCK+CUDA:PTX:sm_72 FLOAT16=1 TRANSCENDENTAL=2 CACHELEVEL=0"
+            OUTPUT_PKL="${{ env.MODELS_DIR }}/driving_tinygrad.pkl"
           else
             echo "QCOM build"
             TG_FLAGS="$TG_FLAGS_QCOM"
@@ -306,6 +318,7 @@ jobs:
           fi
 
       - name: Replay its check frame on the mock and require the result bit for bit
+        if: inputs.target_hardware != 'cuda'
         env:
           DEV: ${{ inputs.target_hardware == 'chestnut' && 'MOCKUSB+AMD' || 'MOCK+QCOM' }}
           PYTHONPATH: ${{ env.TINYGRAD_PATH }}:${{ github.workspace }}

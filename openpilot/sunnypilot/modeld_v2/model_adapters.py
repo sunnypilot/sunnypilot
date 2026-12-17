@@ -60,7 +60,7 @@ class BaseModelAdapter:
       self.warp_frame_size = self.nv12_info[3]
       return self.jits[(self.cam_w, self.cam_h)]
 
-    warp_name = f'{"big_" if self.chestnut else ""}driving_warp_{self.cam_w}x{self.cam_h}_tinygrad.pkl'
+    warp_name = f'{"big_" if self.chestnut else "cuda_" if self.DEV == "CUDA" else ""}driving_warp_{self.cam_w}x{self.cam_h}_tinygrad.pkl'
     warp = load_model(str(Path(BASEDIR) / "openpilot/sunnypilot/modeld_v2/models" / warp_name), cache=False)
     self.warp_frame_size = warp['input_specs']['input_frame'][0][1]
     return warp['run']
