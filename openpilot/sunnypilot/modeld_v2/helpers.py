@@ -291,7 +291,9 @@ class _Jit:
     # same names, no variables: the binding is the tensors' own uops, without _prepare_jit_inputs' graph rewrites
     if not args and self.__dict__.get("_names") == sorted(kwargs):
       tensors = _input_tensors(kwargs)
-      if all(t.uop.is_realized for t in tensors):
+      realized = self.__dict__.setdefault("_realized_uops", set())
+      if all(t.uop in realized for t in tensors) or all(t.uop.is_realized for t in tensors):
+        realized.update(t.uop for t in tensors)
         return self.captured([t.uop.src[0] if t.uop.op is Ops.UNSHARD else t.uop for t in tensors], {})
     input_uops, var_vals, names, _ = jit._prepare_jit_inputs(args, kwargs)
     if names != self.input_names:

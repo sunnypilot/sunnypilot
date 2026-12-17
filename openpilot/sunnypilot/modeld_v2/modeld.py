@@ -11,6 +11,7 @@ from functools import partial
 import gc
 import os
 os.environ['GMMU'] = '0'
+os.environ['QCOM_PRIORITY'] = '1'
 from tinygrad.device import Device
 import numpy as np
 import threading
@@ -24,6 +25,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.messaging import PubMaster, SubMaster
+from openpilot.sunnypilot.modeld_v2.speed_limit_input import SpeedLimitInput
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
@@ -145,6 +147,8 @@ class ModelState(ModelStateBase):
 
   def warmup(self) -> None:
     dummy_frames, transforms, dummy_inputs = self.adapter.get_dummy_inputs()
+    if 'fidx' in dummy_inputs:
+      dummy_inputs['fidx'] = np.array([3.0], dtype=np.float32)
     self.run(dummy_frames, transforms, dummy_inputs)
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
@@ -172,7 +176,7 @@ class ModelState(ModelStateBase):
       np.where(inputs[desire_key] - self.prev_desire > .99, inputs[desire_key], 0)
     self.prev_desire[:] = inputs[desire_key]
 
-    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit'):
+    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit', 'fidx'):
       if key in self.numpy_inputs and key in inputs:
         self.numpy_inputs[key][:] = inputs[key]
 
@@ -343,7 +347,8 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", "longitudinalPlanSP", "radarTracks"])
+  speed_limit_input = SpeedLimitInput(1)
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -353,6 +358,7 @@ def main(demo=False):
   frame_id = 0
   last_vipc_frame_id = 0
   run_count = 0
+  model_fidx = params.get("ModelFidx", return_default=True)
 
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
@@ -451,6 +457,8 @@ def main(demo=False):
       frame_dropped_filter.x = 0.
       frames_dropped = 0.
     run_count = run_count + 1
+    if run_count % model.constants.MODEL_FREQ == 0:
+      model_fidx = params.get("ModelFidx", return_default=True)
 
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
 
@@ -475,7 +483,12 @@ def main(demo=False):
       inputs['action_t'] = np.array([lat_action_t, long_action_t], dtype=np.float32)
 
     if 'speed_limit' in model.numpy_inputs:
-      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+      if speed_limit_input.width != model.numpy_inputs['speed_limit'].size:
+        speed_limit_input = SpeedLimitInput(model.numpy_inputs['speed_limit'].size)
+      inputs['speed_limit'] = speed_limit_input.update(sm).reshape(model.numpy_inputs['speed_limit'].shape)
+
+    if 'fidx' in model.numpy_inputs:
+      inputs['fidx'] = np.array([model_fidx], dtype=np.float32)
 
     mt1 = time.perf_counter()
     try:
