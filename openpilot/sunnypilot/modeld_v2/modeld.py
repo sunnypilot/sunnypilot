@@ -12,7 +12,6 @@ import gc
 import os
 os.environ['GMMU'] = '0'
 from tinygrad.device import Device
-from tinygrad.tensor import Tensor
 import numpy as np
 import threading
 import time
@@ -151,11 +150,11 @@ class ModelState(ModelStateBase):
     self.prev_desire[:] = 0
 
   def clear_turn_desire(self) -> None:
-    keep = np.ones(self.constants.DESIRE_LEN, dtype=np.float32)
-    keep[[log.Desire.turnLeft, log.Desire.turnRight]] = 0
     for name, queue in self.adapter.input_queues.items():
       if 'desire' in name and queue.shape[-1] == self.constants.DESIRE_LEN:
-        queue.assign(queue * Tensor(keep, device=queue.device)).realize()
+        # written through the host mapping: a tensor op here compiles a kernel mid-drive, ~0.5 s on the first turn
+        history = np.frombuffer(queue.uop.buffer.as_memoryview(allow_zero_copy=True), dtype=queue.dtype.fmt).reshape(queue.shape)
+        history[..., [log.Desire.turnLeft, log.Desire.turnRight]] = 0
 
   @property
   def mlsim(self) -> bool:
