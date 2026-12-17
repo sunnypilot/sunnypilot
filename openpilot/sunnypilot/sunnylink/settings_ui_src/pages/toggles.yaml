@@ -39,8 +39,13 @@ sections:
   - key: RecordFront
     widget: toggle
     needs_onroad_cycle: true
-    title: Record and Upload Driver Camera
-    description: Upload data from the driver facing camera and help improve the driver monitoring algorithm.
+    title: Record Driver Camera
+    description: Record video from the driver facing camera on the device. Upload videos from the
+      sunnylink app when you choose.
+  - key: AutoUploadDriverCamera
+    widget: toggle
+    title: Auto-Upload Driver Camera
+    description: Automatically upload recorded driver camera videos to comma Connect.
   - key: RecordAudio
     widget: toggle
     needs_onroad_cycle: true

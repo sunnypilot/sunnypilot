@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.timeout import Timeout
 from openpilot.system.athena import athenad
 from openpilot.system.athena.athenad import MAX_RETRY_COUNT, UPLOAD_SESS, dispatcher
+from openpilot.system.athena.rpc import dumps_call, handle
 from openpilot.system.athena.tests.helpers import HTTPRequestHandler, MockWebsocket, MockApi, EchoSocket
 from openpilot.selfdrive.test.helpers import http_server_context
 from openpilot.common.hardware.hw import Paths
@@ -332,6 +333,33 @@ class TestAthenadMethods(OpenpilotTestCase):
   def test_upload_file_to_url_does_not_exist(self, host):
     not_exists_resp = dispatcher["uploadFileToUrl"]("does_not_exist.zst", "http://localhost:1238", {})
     assert not_exists_resp == {'enqueued': 0, 'items': [], 'failed': ['does_not_exist.zst']}
+
+  def test_upload_files_to_urls_reports_missing_driver_cameras(self):
+    route = "2026-01-01--00-00-00"
+    present_fcamera = f"{route}--0/fcamera.hevc"
+    missing_dcameras = [f"{route}--0/dcamera.hevc", f"{route}--1/dcamera.hevc"]
+    self._create_file(present_fcamera)
+    files_data = [
+      {
+        "fn": fn,
+        "url": f"https://upload.example/{i}",
+        "headers": {"x-ms-blob-type": "BlockBlob"},
+        "allow_cellular": True,
+        "priority": 0,
+      }
+      for i, fn in enumerate([present_fcamera, *missing_dcameras])
+    ]
+
+    response = json.loads(handle(dumps_call("uploadFilesToUrls", {"files_data": files_data}, request_id=7)))
+    result = response["result"]
+
+    assert response["jsonrpc"] == "2.0"
+    assert response["id"] == 7
+    assert result["enqueued"] == 1
+    assert result["items"][0]["path"] == os.path.join(Paths.log_root(), present_fcamera)
+    assert result["items"][0]["allow_cellular"] is True
+    assert result["failed"] == missing_dcameras
+    assert athenad.upload_queue.qsize() == 1
 
   @with_upload_handler
   def test_upload_handler(self, host):
