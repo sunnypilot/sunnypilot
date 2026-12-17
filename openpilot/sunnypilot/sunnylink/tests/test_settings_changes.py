@@ -218,3 +218,18 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     rule_types = _flatten_rule_types(item.get("enablement"))
     assert "offroad_only" not in rule_types, f"{key} still uses offroad_only"
     assert "not_engaged" in rule_types, f"{key} missing not_engaged"
+
+
+class TestDevTrainingEnablementGate(OpenpilotTestCase):
+  @parameterized.expand([
+    "AlphaLongitudinalEnabled",
+    "JoystickDebugMode",
+    "LateralManeuverMode",
+    "LongitudinalManeuverMode",
+  ], names=["key"])
+  def test_advanced_dev_items_gate_enablement_only(self, schema, key):
+    """Advanced developer controls gate enablement on dev_training_completed, not visibility."""
+    item = _find_item(schema, key)
+    assert item is not None, f"{key} not found"
+    assert _references_capability_field(item.get("enablement"), "dev_training_completed")
+    assert not _references_capability_field(item.get("visibility"), "dev_training_completed")
