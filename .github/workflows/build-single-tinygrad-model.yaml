@@ -35,7 +35,7 @@ on:
         type: boolean
         default: true
       target_hardware:
-        description: 'Hardware target to compile for (qcom, chestnut or cuda)'
+        description: 'Hardware target to compile for (qcom, chestnut, cuda or nv)'
         required: false
         type: string
         default: 'qcom'
@@ -118,6 +118,7 @@ on:
           - qcom
           - chestnut
           - cuda
+          - nv
       hf_repo:
         description: 'Hugging Face dataset repository'
         required: false

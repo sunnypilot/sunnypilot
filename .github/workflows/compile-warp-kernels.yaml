@@ -27,6 +27,12 @@ jobs:
             flags: DEV=MOCK+CUDA:PTX:sm_72 FLOAT16=1 TRANSCENDENTAL=2 JIT_BATCH_SIZE=0 CACHELEVEL=0
             args: ''
             light: true
+          - target: nv
+            runs-on: ubuntu-24.04
+            prefix: nv_driving_warp
+            flags: DEV=MOCK+NV:PTX:sm_80:gpcs=1,tpc_per_gpc=1,sm_per_tpc=1,warps_per_sm=1 TC=0 FLOAT16=1 TRANSCENDENTAL=2 JIT_BATCH_SIZE=0 CACHELEVEL=0
+            args: ''
+            light: true
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v4
@@ -53,12 +59,18 @@ jobs:
         if: matrix.target == 'chestnut'
         run: python3 -m pip install -q numpy zstandard
 
-      - name: Install gpuocelot for the cuda mock
-        if: matrix.target == 'cuda'
+      - name: Install gpuocelot for the cuda and nv mocks
+        if: matrix.target == 'cuda' || matrix.target == 'nv'
         run: |
           sudo curl --output-dir /usr/local/lib -fLO https://github.com/tinygrad/gpuocelot/releases/download/v0.2.0/libgpuocelot.so
           sudo ldconfig
           python3 -m pip install -q numpy zstandard
+
+      - name: Install nvJitLink, which builds the nv cubins with no gpu
+        if: matrix.target == 'nv'
+        run: |
+          python3 -m pip install -q "nvidia-nvjitlink-cu12>=12.8"
+          echo "NVJITLINK_PATH=$(python3 -c 'import pathlib, nvidia.nvjitlink as n; print(next(pathlib.Path(n.__path__[0], "lib").glob("libnvJitLink.so*")))')" >> "$GITHUB_ENV"
 
       - name: Compile Warp Kernels
         run: |
@@ -79,7 +91,7 @@ jobs:
           done
 
       - name: Replay their check frames on the mock and require the result bit for bit
-        if: matrix.target != 'cuda'
+        if: matrix.target != 'cuda' && matrix.target != 'nv'
         env:
           DEV: ${{ matrix.target == 'chestnut' && 'MOCKUSB+AMD' || 'MOCK+QCOM' }}
           PYTHONPATH: ${{ github.workspace }}/tinygrad_repo:${{ github.workspace }}
@@ -88,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: warps-${{ matrix.target }}
-          path: ${{ env.WARP_DIR }}/${{ matrix.target == 'cuda' && 'cuda_driving_*warp' || matrix.prefix }}_*_tinygrad.pkl
+          path: ${{ env.WARP_DIR }}/${{ (matrix.target == 'cuda' || matrix.target == 'nv') && format('{0}_driving_*warp', matrix.target) || matrix.prefix }}_*_tinygrad.pkl
           if-no-files-found: error
 
   create_pr:
