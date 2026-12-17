@@ -20,6 +20,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 if gui_app.sunnypilot_ui():
   from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp as button_item
+  from openpilot.selfdrive.ui.sunnypilot.layouts.training_guide import TrainingGuideSP as TrainingGuide
 
 # Description constants
 DESCRIPTIONS = {

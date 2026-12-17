@@ -24,16 +24,14 @@ class SunnylinkConsentPage(Widget):
 
     self._content = [
       {
-        "text": tr("sunnylink enables secured remote access to your comma device from anywhere, " +
-                   "including settings management, remote monitoring, real-time dashboard, etc."),
+        "text": tr("sunnylink enables encrypted settings backup, restore, and remote configuration for your comma device from anywhere."),
         "primary_btn": tr("Enable"),
         "secondary_btn": tr("Disable"),
         "highlight_primary": True
       },
       {
         "text": tr("sunnylink is designed to be enabled as part of sunnypilot's core functionality. " +
-                   "If sunnylink is disabled, features such as settings management, remote monitoring, " +
-                   "real-time dashboards will be unavailable."),
+                   "If sunnylink is disabled, features such as settings backup, restore, and remote configuration will be unavailable."),
         "secondary_btn": tr("Back"),
         "danger_btn": tr("Disable"),
         "highlight_primary": True
