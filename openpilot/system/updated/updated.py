@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import sys
 import os
 import re
 import datetime
@@ -378,6 +379,7 @@ class Updater:
       ["git", *nolfs, "reset", "--hard"],
       ["git", "clean", "-xdff"],
       ["git", "submodule", "sync"],
+      ["git", "-c", "remote.origin.fetch=^refs/heads/*", "submodule", "update", "--init", "--depth", "1", "--", "tinygrad_repo"],
       ["git", "submodule", "update", "--init", "--recursive"],
       ["git", "submodule", "foreach", "--recursive", "git", "reset", "--hard"],
     ]
@@ -400,11 +402,13 @@ class Updater:
 
 
 def main() -> None:
+  # own process group, so manager also stops git gc's children
+  os.setpgrp()
   params = Params()
 
   if params.get_bool("DisableUpdates"):
     cloudlog.warning("updates are disabled by the DisableUpdates param")
-    exit(0)
+    sys.exit(0)
 
   with open(LOCK_FILE, 'w') as ov_lock_fd:
     try:

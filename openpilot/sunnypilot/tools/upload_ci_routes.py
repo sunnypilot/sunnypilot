@@ -39,7 +39,7 @@ def upload_route(route_name: str, dry_run: bool = False, local_dir: str | None =
         local_path = src
       else:
         local_path = os.path.join(tmpdir, f"{seg_idx}_{filename}")
-        resp = requests.get(src, stream=True)
+        resp = requests.get(src, stream=True, timeout=30)
         resp.raise_for_status()
         with open(local_path, "wb") as f:
           for chunk in resp.iter_content(chunk_size=8192):

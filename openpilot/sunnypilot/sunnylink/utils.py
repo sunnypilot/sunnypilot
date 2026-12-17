@@ -1,6 +1,7 @@
 import base64
 import gzip
 import json
+import sys
 from openpilot.sunnypilot.sunnylink.api import SunnylinkApi, UNREGISTERED_SUNNYLINK_DONGLE_ID
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.version import is_prebuilt
@@ -40,7 +41,7 @@ def register_sunnylink():
 
   if not Params().get_bool("SunnylinkEnabled"):
     print("Sunnylink is not enabled. Exiting.")
-    exit(0)
+    sys.exit(0)
 
   if not is_prebuilt():
     extra_args = {
