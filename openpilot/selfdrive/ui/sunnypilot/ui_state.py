@@ -13,11 +13,11 @@ from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
+from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
 
-OpenpilotState = log.SelfdriveState.OpenpilotState
 MADSState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
 
 ONROAD_BRIGHTNESS_TIMER_PAUSED = -1
@@ -126,42 +126,7 @@ class UIStateSP:
         return mads.enabled and mads.state != MADSState.paused
     return _ui_state.status.value in ("engaged", "lat_only")
 
-  @staticmethod
-  def update_status(ss, ss_sp, onroad_evt) -> str:
-    state = ss.state
-    mads = ss_sp.mads
-    mads_state = mads.state
-
-    if state == OpenpilotState.preEnabled:
-      return "override"
-
-    if state == OpenpilotState.overriding:
-      if not mads.available:
-        return "override"
-
-      if any(e.overrideLongitudinal for e in onroad_evt):
-        return "override"
-
-    if mads_state in (MADSState.paused, MADSState.overriding):
-      return "override"
-
-    # MADS specific statuses
-    if not mads.available:
-      return "engaged" if ss.enabled else "disengaged"
-
-    if not mads.enabled and not ss.enabled:
-      return "disengaged"
-
-    if mads.enabled and ss.enabled:
-      return "engaged"
-
-    if mads.enabled:
-      return "lat_only"
-
-    if ss.enabled:
-      return "long_only"
-
-    return "disengaged"
+  update_status = staticmethod(engagement_status)
 
   def update_params(self) -> None:
     CP_SP_bytes = self.params.get("CarParamsSPPersistent")
