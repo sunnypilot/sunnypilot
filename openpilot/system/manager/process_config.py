@@ -99,7 +99,8 @@ def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("BluetoothAllowed"):
-    return False
+    # once more after Bluetooth is turned off, to release the adapter it keeps attached between uses
+    return params.get_bool("BluetoothEnabled")
   window = params.get("SunnylinkLocalConnectPhoneWindow") or {}
   return (bool(params.get("SunnylinkLocalBleGrants")) or params.get("SunnylinkLocalConnectPhoneRequest") is not None or
           window.get("state", "closed") != "closed")

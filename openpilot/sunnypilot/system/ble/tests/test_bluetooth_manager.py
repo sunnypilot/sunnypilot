@@ -106,6 +106,7 @@ class FakeParams:
     self.bus = bus
     self.data = values or {}
     self.puts: list[str] = []
+    self.blocking: list[str] = []
 
   def get(self, key):
     return self.data.get(key)
@@ -113,8 +114,10 @@ class FakeParams:
   def get_bool(self, key):
     return bool(self.data.get(key))
 
-  def put(self, key, value):
+  def put(self, key, value, block=False):
     self.data[key] = value
+    if block:
+      self.blocking.append(key)
     self.puts.append(key)
     if self.bus is not None and key == "BluetoothEnabled" and not value:
       self.bus.adapter = False  # AGNOS stops the UART attach, and BlueZ drops the adapter
@@ -230,6 +233,15 @@ class TestReconcile(OpenpilotTestCase):
     assert bus.calls() == TEARDOWN
     assert not bus.props["Powered"] and bus.params.data["BluetoothEnabled"] is False
 
+  def test_disable_keeps_the_firmware_loaded_while_allowed(self, mocker):
+    manager, bus = make_ready(mocker)
+    assert bus.params is not None
+    bus.params.data["BluetoothAllowed"] = True
+    manager.set_enabled(False)
+    manager._reconcile()
+    assert bus.calls() == TEARDOWN
+    assert not bus.props["Powered"] and bus.params.data["BluetoothEnabled"] is True
+
   def test_stop_powers_off_and_closes(self, mocker):
     manager, bus = make(mocker)
     manager._conn = None
@@ -268,6 +280,30 @@ class TestDaemon(OpenpilotTestCase):
     daemon.step(101.0)
     assert params.data[cp.WINDOW_KEY]["state"] == "open"
 
+  def test_window_is_written_before_the_request_is_dropped(self, mocker):
+    daemon, params, _ = make_daemon(mocker)
+    request(params, "open", 7)
+    seen = []
+    remove = params.remove
+    mocker.patch.object(params, "remove", side_effect=lambda key: (seen.append(params.data.get(cp.WINDOW_KEY, {}).get("seq")), remove(key)))
+    daemon.step(100.0)
+    assert seen == [7]
+
+  def test_shutdown_keeps_the_adapter_while_allowed(self, mocker):
+    daemon, params, _ = make_daemon(mocker, BluetoothEnabled=True)
+    daemon.step(100.0)
+    daemon.shutdown()
+    assert params.data["BluetoothEnabled"] is True
+
+  def test_shutdown_closes_the_window_and_releases_the_adapter(self, mocker):
+    daemon, params, _ = make_daemon(mocker, BluetoothEnabled=True)
+    request(params, "open", 7)
+    daemon.step(100.0)
+    params.data["BluetoothAllowed"] = False
+    daemon.shutdown()
+    assert params.data[cp.WINDOW_KEY] == {"seq": 7, "state": "closed", "reason": "bluetooth_off"}
+    assert params.data["BluetoothEnabled"] is False and {cp.WINDOW_KEY, "BluetoothEnabled"} <= set(params.blocking)
+
   def test_turning_bluetooth_off_closes_the_window(self, mocker):
     daemon, params, bt = make_daemon(mocker)
     request(params, "open", 7)
@@ -302,7 +338,7 @@ class TestDaemon(OpenpilotTestCase):
 
   def test_main_replaces_a_failed_manager(self, mocker):
     handlers = mocker.patch.object(bm.signal, "signal")
-    mocker.patch.object(bm, "Params", return_value=FakeParams({"BluetoothAllowed": True}))
+    mocker.patch.object(bm, "Params", return_value=FakeParams({"BluetoothAllowed": False, "BluetoothEnabled": True}))
     mocker.patch.object(bm, "RESTART_BACKOFF", 0.03)
     mocker.patch.object(bm, "RECONCILE_PERIOD", 0.01)
     mocker.patch.object(bm, "grant_count", return_value=0)
@@ -319,7 +355,8 @@ class TestDaemon(OpenpilotTestCase):
 
     assert manager.call_count == 3
     manager.return_value.stop.assert_called_once_with()
-    assert cast(MagicMock, bm.Params).return_value.data["BluetoothEnabled"] is False
+    params = cast(MagicMock, bm.Params).return_value
+    assert params.data["BluetoothEnabled"] is False and "BluetoothEnabled" in params.blocking
 
 
 class TestGate(OpenpilotTestCase):
@@ -329,7 +366,9 @@ class TestGate(OpenpilotTestCase):
     from openpilot.system.manager.process_config import bluetooth_ready
     cases = [
       ({"BluetoothAllowed": False, "SunnylinkLocalBleGrants": [{"spki": "x"}]}, False),
+      ({"BluetoothAllowed": False, "BluetoothEnabled": True}, True),
       ({"BluetoothAllowed": True}, False),
+      ({"BluetoothAllowed": True, "BluetoothEnabled": True}, False),
       ({"BluetoothAllowed": True, cp.WINDOW_KEY: {"state": "closed"}}, False),
       ({"BluetoothAllowed": True, cp.REQUEST_KEY: {"seq": 1, "action": "open"}}, True),
       ({"BluetoothAllowed": True, cp.WINDOW_KEY: {"state": "starting"}}, True),

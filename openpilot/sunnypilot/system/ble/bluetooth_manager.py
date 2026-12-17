@@ -110,7 +110,8 @@ class BluetoothManager:
     return self._conn
 
   def set_enabled(self, enabled: bool):
-    # off is written by run() after its teardown: AGNOS removes the adapter as soon as the param clears
+    # off is written by _reconcile() after its teardown, and only once Bluetooth is turned off: AGNOS removes the adapter
+    # as soon as the param clears
     if enabled and not self._params.get_bool("BluetoothEnabled"):
       self._params.put_bool("BluetoothEnabled", True)
     self._enabled = enabled
@@ -246,7 +247,8 @@ class BluetoothManager:
     if not self._enabled:
       self._teardown()
       self._set_connected(frozenset())
-      if self._params.get_bool("BluetoothEnabled"):
+      # otherwise the firmware stays loaded with the radio off: a cold start takes 4 s, and 25 s when its download hangs
+      if not self._params.get_bool("BluetoothAllowed") and self._params.get_bool("BluetoothEnabled"):
         self._params.put_bool("BluetoothEnabled", False)
       return
 
@@ -400,6 +402,13 @@ class Daemon:
     )
     return self.bt
 
+  def shutdown(self):
+    # the gate stops this process with a window open only when Bluetooth was turned off
+    self._window.cancel("bluetooth_off")
+    self._params.put(WINDOW_KEY, self._window.state(), block=True)
+    if not self._params.get_bool("BluetoothAllowed"):
+      self._params.put_bool("BluetoothEnabled", False, block=True)
+
   def on_telemetry_wakeup(self):
     self._act(self._engine.drain_telemetry(time.monotonic()))
 
@@ -427,8 +436,6 @@ class Daemon:
     allowed = params.get_bool("BluetoothAllowed")
 
     request = params.get(REQUEST_KEY)
-    if request is not None:
-      params.remove(REQUEST_KEY)
     if isinstance(request, dict):
       self._refused = None
       seq, action = request.get("seq", 0), request.get("action")
@@ -473,8 +480,11 @@ class Daemon:
 
     state = self._refused or (window.state() | {"prompt": self._engine.prompt()})
     if state != self._written:
-      params.put(WINDOW_KEY, state)
+      params.put(WINDOW_KEY, state, block=True)
       self._written = state
+    # the process gate reads the request, then the window: drop the request only once the window is on disk
+    if request is not None:
+      params.remove(REQUEST_KEY)
 
     status = {"enabled": enabled, "connected": self._engine.connected(), "phones": phones}
     if status != self._status:
@@ -486,8 +496,7 @@ def main():
   # selfdrived blocks engagement while a process that should run is dead, and the manager never restarts it:
   # only a signal ends this loop
   exiting = threading.Event()
-  params = Params()
-  daemon = Daemon(params, ConnectPhoneWindow())
+  daemon = Daemon(Params(), ConnectPhoneWindow())
 
   def on_signal(*_):
     exiting.set()
@@ -514,8 +523,8 @@ def main():
     if exiting.is_set():
       break
     daemon.new_manager()
-  # AGNOS detaches the adapter once this clears; run() has already powered it off
-  params.put_bool("BluetoothEnabled", False)
+  # run() has already powered the adapter off; AGNOS detaches it if shutdown() clears BluetoothEnabled
+  daemon.shutdown()
 
 
 if __name__ == "__main__":
