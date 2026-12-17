@@ -21,7 +21,7 @@ from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 POLL_SECONDS = 0.25
-START_TIMEOUT = 15  # seconds from open to the first window for this request
+START_TIMEOUT = 45  # seconds from open to the first window: one failed firmware load and its AGNOS retry take about 25 s
 LOST_SECONDS = 3  # the daemon restarted mid-window and no longer reports our seq
 INTERACTIVE_TIMEOUT = WINDOW_SECONDS + 10  # the offroad idle timeout would pop the screen mid-window
 

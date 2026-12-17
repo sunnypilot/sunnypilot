@@ -21,7 +21,7 @@ from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 
 POLL_INTERVAL = 0.25
-START_TIMEOUT = 15
+START_TIMEOUT = 45  # seconds: one failed firmware load and its AGNOS retry take about 25 s
 STALE_SECONDS = 3
 CLOSE_REASON_MESSAGES = {
   "granted": tr_noop("Phone connected."),
