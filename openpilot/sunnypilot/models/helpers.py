@@ -9,6 +9,8 @@ import ctypes.util
 import functools
 import hashlib
 import os
+import subprocess
+import sys
 import numpy as np
 
 from openpilot.cereal import custom
@@ -28,6 +30,7 @@ ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
   "cuda": "ModelManager_ActiveBundleCuda",
+  "nv": "ModelManager_ActiveBundleNv",
 }
 _LAST_VALIDATED_RAW: dict[str, dict | None] = {}
 
@@ -39,6 +42,19 @@ def cuda_present() -> bool:
 
 def small_source() -> str:
   return "cuda" if cuda_present() else "qcom"
+
+
+def big_source(params: Params | None = None) -> str:
+  return "nv" if (params or Params()).get_bool("ChestnutNvidia") else "chestnut"
+
+
+def probe_chestnut_vendor(params: Params) -> None:
+  # libusb keeps the bridge claimed until its process exits, so a child reads the gpu behind it and modeld opens it later
+  try:
+    vendor = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.models.chestnut_vendor"], capture_output=True, text=True, timeout=30, check=True)
+    params.put_bool("ChestnutNvidia", vendor.stdout.strip() == "0x10de")
+  except Exception:
+    cloudlog.exception("chestnut vendor probe failed")
 
 
 def _compute_hash(file_path: str) -> str | None:
@@ -131,7 +147,7 @@ def get_active_source(chestnut: bool | None = None, chestnut_active: bool | None
     chestnut = chestnut_present()
   state_valid = chestnut_active is not None or chestnut_loading is not None or offroad is not None
   big_active = chestnut and (not state_valid or chestnut_active or chestnut_loading or offroad)
-  return "chestnut" if big_active else small_source()
+  return big_source() if big_active else small_source()
 
 
 def get_active_bundle(params: Params | None = None, *, chestnut: bool | None = None) -> "custom.ModelManagerSP.ModelBundle | None":

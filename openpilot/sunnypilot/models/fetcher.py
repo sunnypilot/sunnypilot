@@ -10,7 +10,7 @@ import requests
 from requests.exceptions import (SSLError, RequestException, HTTPError)
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.models.helpers import cuda_present, is_bundle_version_compatible, small_source
+from openpilot.sunnypilot.models.helpers import big_source, cuda_present, is_bundle_version_compatible, small_source
 from openpilot.cereal import custom
 
 
@@ -115,10 +115,12 @@ class ModelFetcher:
   MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v27.json"
   MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v28.json"
   MODEL_URL_CUDA = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_cuda_v1.json"
+  MODEL_URL_NV = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_nv_v1.json"
 
   MODEL_SOURCES = ({"cuda": (MODEL_URL_CUDA, "_Cuda")} if cuda_present() else {}) | {  # first, so a ref in both catalogs resolves to cuda
     "qcom": (MODEL_URL, ""),
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
+    "nv": (MODEL_URL_NV, "_Nv"),
   }
 
   def __init__(self, params: Params):
@@ -133,7 +135,7 @@ class ModelFetcher:
 
   @staticmethod
   def active_source(chestnut_present: bool) -> str:
-    return "chestnut" if chestnut_present else small_source()
+    return big_source() if chestnut_present else small_source()
 
   def _fetch_and_cache_models(self, source: str) -> list[custom.ModelManagerSP.ModelBundle] | None:
     """Fetches fresh model data from remote and updates cache.

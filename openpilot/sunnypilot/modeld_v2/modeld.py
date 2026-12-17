@@ -19,6 +19,7 @@ from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.hardware.hw import Paths
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -48,7 +49,7 @@ from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
-from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
+from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp, warp_prefix
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import cuda_present, get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
@@ -66,7 +67,6 @@ def _find_driving_pkl(bundle):
     return override
   if bundle is None or not bundle.models:
     return None
-  from openpilot.common.hardware.hw import Paths
   model_root = Paths.model_root()
 
   pkl_name = bundle.models[0].artifact.fileName
@@ -113,10 +113,16 @@ class ModelState(ModelStateBase):
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
-    jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut, cuda_present()))
+    if self.chestnut:
+      self.DEV = 'NV' if Params().get_bool("ChestnutNvidia") else 'AMD'
+    else:
+      self.DEV = 'QCOM' if COMMA_HARDWARE else 'CUDA' if cuda_present() else 'CPU'
+    if self.DEV == 'NV':  # nvidia's gsp firmware downloads on the first boot of the card, /home has no room for it
+      import tinygrad.helpers
+      tinygrad.helpers.cache_dir = os.path.join(Paths.model_root(), "tinygrad")
+    jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, warp_prefix(self.DEV, self.chestnut)))
 
     metadata = jits['metadata']
-    self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CUDA' if cuda_present() else 'CPU'
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else self.DEV
     self.QUEUE_DEV = self.DEV
     self.adapter = get_model_adapter(jits, cam_w, cam_h, self.DEV, self.QUEUE_DEV, self.WARP_DEV, self.chestnut)
@@ -187,7 +193,7 @@ class ModelState(ModelStateBase):
       self.numpy_inputs['big_tfm'][:, :] = transforms[self._wide_key].reshape(3, 3)
 
     raw_outputs = self.adapter.run()
-    if self.chestnut and (err := Device[self.DEV].error_state.host.view(fmt='q')[0]):
+    if self.DEV == 'AMD' and (err := Device[self.DEV].error_state.host.view(fmt='q')[0]):
       raise RuntimeError(f"chestnut failed with {err}")
 
     if after_enqueue is not None:
@@ -268,7 +274,7 @@ def main(demo=False):
   setproctitle(PROCESS_NAME)
 
   CHESTNUT = _find_driving_pkl(get_active_bundle(chestnut=True)) is not None and (chestnut_present() or cable_connected())
-  if CHESTNUT:
+  if CHESTNUT and not Params().get_bool("ChestnutNvidia"):
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
 

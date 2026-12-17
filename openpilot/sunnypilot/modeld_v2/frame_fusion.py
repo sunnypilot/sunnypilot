@@ -38,8 +38,12 @@ class _Blobs:  # the model's and the warp's blobs as one address space, for a pa
     return self.blobs[index][span.start - self.starts[index]:span.stop - self.starts[index]]
 
 
-def fused_with_warp(cam_w: int, cam_h: int, chestnut: bool, cuda: bool = False):  # load_model's extend: a native model runs upload, warp and model as one submit
-  models, prefix = f"{BASEDIR}/openpilot/sunnypilot/modeld_v2/models", 'big_' if chestnut else 'cuda_' if cuda else ''
+def warp_prefix(device: str, chestnut: bool) -> str:
+  return {"NV": "nv_", "CUDA": "cuda_"}.get(device, "big_" if chestnut else "")
+
+
+def fused_with_warp(cam_w: int, cam_h: int, prefix: str):  # load_model's extend: a native model runs upload, warp and model as one submit
+  models = f"{BASEDIR}/openpilot/sunnypilot/modeld_v2/models"
   return partial(frame_part, f"{models}/{prefix}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl",
                  light_warp_path=f"{models}/{prefix}driving_lightwarp_{cam_w}x{cam_h}_tinygrad.pkl")
 
