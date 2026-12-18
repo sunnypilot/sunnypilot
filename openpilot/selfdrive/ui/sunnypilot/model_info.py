@@ -11,7 +11,7 @@ import time
 from openpilot.common.hardware.hw import Paths
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
 from openpilot.sunnypilot.models.fetcher import get_cached_bundles
-from openpilot.sunnypilot.models.helpers import big_source, get_active_source, get_selected_bundle, resolve_bundle_by_ref, small_source
+from openpilot.sunnypilot.models.helpers import get_active_source, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
 
 
@@ -58,28 +58,28 @@ def carrying_model() -> tuple[str | None, str | None, str | None]:
   when a Default big cannot carry, stock modeld runs the Default small, never the
   small slot's pick; a custom big has no automatic fallback yet -> (None, None, None)."""
   source = active_source()
-  if source == big_source(ui_state.params):
-    bundle = get_selected_bundle(ui_state.params, big_source(ui_state.params))
+  if source == "chestnut":
+    bundle = get_selected_bundle(ui_state.params, "chestnut")
     if bundle:
-      return big_source(ui_state.params), bundle.internalName, bundle.displayName
-    name = default_model_name(big_source(ui_state.params))
-    return big_source(ui_state.params), name, name
+      return "chestnut", bundle.internalName, bundle.displayName
+    name = default_model_name("chestnut")
+    return "chestnut", name, name
   if ui_state.chestnut_present:
-    if get_selected_bundle(ui_state.params, big_source(ui_state.params)) is None:
-      name = default_model_name(small_source())
-      return small_source(), name, name
+    if get_selected_bundle(ui_state.params, "chestnut") is None:
+      name = default_model_name("qcom")
+      return "qcom", name, name
     return None, None, None
-  bundle = get_selected_bundle(ui_state.params, small_source())
+  bundle = get_selected_bundle(ui_state.params, "qcom")
   if bundle:
-    return small_source(), bundle.internalName, bundle.displayName
-  name = default_model_name(small_source())
-  return small_source(), name, name
+    return "qcom", bundle.internalName, bundle.displayName
+  name = default_model_name("qcom")
+  return "qcom", name, name
 
 
 def queued_name(current_ref) -> str | None:
   ref = ui_state.params.get("ModelManager_DownloadRef")
   if ref and ref != current_ref:
-    source_bundles = {source: bundles_for_source(source) for source in (small_source(), big_source(ui_state.params))}
+    source_bundles = {source: bundles_for_source(source) for source in ("qcom", "chestnut")}
     if resolved := resolve_bundle_by_ref(ref, source_bundles):
       return resolved[0].internalName
   return None
@@ -92,7 +92,7 @@ def model_info() -> tuple[str, str, str]:
   manager republishes a tick after a chestnut change, so the stale bundle
   would flash the wrong model."""
   source = active_source()
-  other = small_source() if source == big_source(ui_state.params) else big_source(ui_state.params)
+  other = "qcom" if source == "chestnut" else "chestnut"
   active_bundle = get_selected_bundle(ui_state.params, source)
   other_bundle = get_selected_bundle(ui_state.params, other)
 

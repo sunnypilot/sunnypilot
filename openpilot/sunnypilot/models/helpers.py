@@ -29,7 +29,6 @@ ModelManager = custom.ModelManagerSP
 ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
-  "nv": "ModelManager_ActiveBundleNv",
 }
 _LAST_VALIDATED_RAW: dict[str, dict | None] = {}
 
@@ -39,18 +38,10 @@ def cuda_present() -> bool:
   return not COMMA_HARDWARE and ctypes.util.find_library("cuda") is not None
 
 
-def small_source() -> str:
-  return "nv" if cuda_present() else "qcom"
-
-
-def big_source(params: Params | None = None) -> str:
-  return "nv" if (params or Params()).get_bool("ChestnutNvidia") else "chestnut"
-
-
 def probe_chestnut_vendor(params: Params) -> None:
   # libusb keeps the bridge claimed until its process exits, so a child reads the gpu behind it and modeld opens it later
   try:
-    vendor = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.models.chestnut_vendor"], capture_output=True, text=True, timeout=30, check=True)
+    vendor = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.models.helpers"], capture_output=True, text=True, timeout=30, check=True)
     params.put_bool("ChestnutNvidia", vendor.stdout.strip() == "0x10de")
   except Exception:
     cloudlog.exception("chestnut vendor probe failed")
@@ -135,9 +126,9 @@ def _parse_active_bundle(raw_bundle) -> "custom.ModelManagerSP.ModelBundle | Non
   return None
 
 
-def get_selected_bundle(params: Params | None = None, source: str | None = None) -> "custom.ModelManagerSP.ModelBundle | None":
+def get_selected_bundle(params: Params | None = None, source: str = "qcom") -> "custom.ModelManagerSP.ModelBundle | None":
   params = params or Params()
-  return _parse_active_bundle(params.get(ACTIVE_BUNDLE_KEYS[source or small_source()]))
+  return _parse_active_bundle(params.get(ACTIVE_BUNDLE_KEYS[source]))
 
 
 def get_active_source(chestnut: bool | None = None, chestnut_active: bool | None = None,
@@ -146,7 +137,7 @@ def get_active_source(chestnut: bool | None = None, chestnut_active: bool | None
     chestnut = chestnut_present()
   state_valid = chestnut_active is not None or chestnut_loading is not None or offroad is not None
   big_active = chestnut and (not state_valid or chestnut_active or chestnut_loading or offroad)
-  return big_source() if big_active else small_source()
+  return "chestnut" if big_active else "qcom"
 
 
 def get_active_bundle(params: Params | None = None, *, chestnut: bool | None = None) -> "custom.ModelManagerSP.ModelBundle | None":
@@ -235,3 +226,9 @@ def plan_x_idxs_helper(constants, plan, model_output) -> list[float]:
       next_x_val - current_x_val) > 1e-9 else float('nan')
     LINE_T_IDXS[xidx] = p * constants.T_IDXS[tidx + 1] + (1 - p) * constants.T_IDXS[tidx]
   return LINE_T_IDXS
+
+
+if __name__ == "__main__":  # probe_chestnut_vendor's child
+  from tinygrad.runtime.support.system import USBPCIDevice
+  from tinygrad.runtime.support.usb import USB3
+  print(f"{USBPCIDevice('CHESTNUT', *(USB3.list_devices(0xADD1, 0x0001) + USB3.list_devices(0x3801, 0x0001))[0]).read_config(0, 2):#x}")

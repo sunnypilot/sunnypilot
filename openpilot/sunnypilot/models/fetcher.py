@@ -10,7 +10,7 @@ import requests
 from requests.exceptions import (SSLError, RequestException, HTTPError)
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.models.helpers import big_source, cuda_present, is_bundle_version_compatible, small_source
+from openpilot.sunnypilot.models.helpers import cuda_present, is_bundle_version_compatible
 from openpilot.cereal import custom
 
 
@@ -116,10 +116,9 @@ class ModelFetcher:
   MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v28.json"
   MODEL_URL_NV = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_nv_v1.json"
 
-  MODEL_SOURCES = ({"nv": (MODEL_URL_NV, "_Nv")} if cuda_present() else {}) | {  # first, so a ref in both catalogs resolves to nv
+  MODEL_SOURCES = {
     "qcom": (MODEL_URL, ""),
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
-    "nv": (MODEL_URL_NV, "_Nv"),
   }
 
   def __init__(self, params: Params):
@@ -130,17 +129,21 @@ class ModelFetcher:
       for source, (_, suffix) in self.MODEL_SOURCES.items()
     }
     self._refetched: set[str] = set()
-    self.params.put("ModelManager_ActiveJson", {source: url for source, (url, _) in self.MODEL_SOURCES.items()}, block=True)
+    self.params.put("ModelManager_ActiveJson", {source: self.model_url(source) for source in self.MODEL_SOURCES}, block=True)
+
+  def model_url(self, source: str) -> str:
+    nvidia = cuda_present() if source == "qcom" else self.params.get_bool("ChestnutNvidia") is True
+    return self.MODEL_URL_NV if nvidia else self.MODEL_SOURCES[source][0]
 
   @staticmethod
   def active_source(chestnut_present: bool) -> str:
-    return big_source() if chestnut_present else small_source()
+    return "chestnut" if chestnut_present else "qcom"
 
   def _fetch_and_cache_models(self, source: str) -> list[custom.ModelManagerSP.ModelBundle] | None:
     """Fetches fresh model data from remote and updates cache.
     Returns None on transport errors. Raises on 404 and other fatal HTTP errors.
     """
-    model_url, _ = self.MODEL_SOURCES[source]
+    model_url = self.model_url(source)
     try:
       response = requests.get(model_url, timeout=10)
 
@@ -155,7 +158,7 @@ class ModelFetcher:
       json_data = response.json()
       parsed = self.model_parser.parse_models(json_data)
       if parsed:
-        self.model_caches[source].set(json_data)
+        self.model_caches[source].set(json_data | {"url": model_url})
         cloudlog.debug(f"Successfully updated models cache for {source}")
       return parsed
 
@@ -170,11 +173,10 @@ class ModelFetcher:
 
     return None
 
-  @staticmethod
-  def _cache_matches_source(source: str, cached_data: dict) -> bool:
+  def _cache_matches_source(self, source: str, cached_data: dict) -> bool:
     bundles = cached_data.get("bundles", [])
-    if source == "nv":
-      return True
+    if "url" in cached_data:
+      return cached_data["url"] == self.model_url(source)
     if source == "chestnut":
       return any(bundle.get("is_big") is True for bundle in bundles)
     return not any(bundle.get("is_big") is True for bundle in bundles)

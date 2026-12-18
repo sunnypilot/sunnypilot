@@ -53,17 +53,10 @@ jobs:
         if: matrix.target == 'chestnut'
         run: python3 -m pip install -q numpy zstandard
 
-      - name: Install gpuocelot for the nv mock
-        if: matrix.target == 'nv'
-        run: |
-          sudo curl --output-dir /usr/local/lib -fLO https://github.com/tinygrad/gpuocelot/releases/download/v0.2.0/libgpuocelot.so
-          sudo ldconfig
-          python3 -m pip install -q numpy zstandard
-
       - name: Install nvJitLink, which builds the nv cubins with no gpu
         if: matrix.target == 'nv'
         run: |
-          python3 -m pip install -q "nvidia-nvjitlink-cu12>=12.8"
+          python3 -m pip install -q numpy zstandard "nvidia-nvjitlink-cu12>=12.8"
           echo "NVJITLINK_PATH=$(python3 -c 'import pathlib, nvidia.nvjitlink as n; print(next(pathlib.Path(n.__path__[0], "lib").glob("libnvJitLink.so*")))')" >> "$GITHUB_ENV"
 
       - name: Compile Warp Kernels

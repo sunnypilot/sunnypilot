@@ -20,11 +20,11 @@ from openpilot.sunnypilot.models.helpers import get_selected_bundle
 def main():
   """
   The main entry point for offroad cache creation.
-  Runs every 10 seconds and checks for a stale small model cache.
+  Runs every 10 seconds and checks for a stale qcom model cache.
   """
   params, failed, native, spawn = Params(), set(), set(), multiprocessing.get_context("spawn")
   while True:
-    bundle = get_selected_bundle(params)
+    bundle = get_selected_bundle(params, "qcom")
     path = os.path.join(Paths.model_root(), bundle.models[0].artifact.fileName) if bundle and bundle.models else ""
     if os.path.isfile(path) and not cache_is_fresh(path) and (attempt := (path, os.stat(path).st_mtime_ns)) not in failed | native:
       if "input_specs" in read_parts(path)[1]:  # native models are fused
