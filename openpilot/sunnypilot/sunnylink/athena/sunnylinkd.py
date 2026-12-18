@@ -57,6 +57,7 @@ params = Params()
 # Parameters that should never be remotely modified
 BLOCKED_PARAMS = {
   "AdbEnabled",
+  "CompletedDevTrainingVersionSP",
   "CompletedSunnylinkConsentVersion",
   "CompletedTrainingVersion",
   "GithubUsername",  # Could grant SSH access
