@@ -235,21 +235,14 @@ def replays_bit_exact(onnx_path: str, reference: str) -> bool:
   compile_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "compile_modeld_v2.py")
   with tempfile.TemporaryDirectory() as directory:
     compiled = os.path.join(directory, "big_driving_tinygrad.pkl")
-    subprocess.run([sys.executable, compile_script, onnx_path, compiled, "--device-input", "*", "--benchmark-runs", "0"],
+    subprocess.run([sys.executable, compile_script, onnx_path, compiled, "--device-input", "*", "--benchmark-runs", "0", "--single-pass"],
                    env=os.environ | CHESTNUT_COMPILE_FLAGS, check=True)
     result = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.modeld_v2.decode_upstream_pkl", "replay", compiled, reference],
                             env=os.environ | {"DEV": "MOCKUSB+AMD"})
   return result.returncode == 0
 
 
-def main():
-  parser = argparse.ArgumentParser(description="Decode commaai's precompiled big driving model back to an ONNX, checked bit for bit against its conversion")
-  parser.add_argument("pkl", help="commaai's big_driving_tinygrad.pkl")
-  parser.add_argument("reference", help="the pkl's plain tinygrad conversion (convert_upstream_pkl.py), whose check frame the ONNX must replay")
-  parser.add_argument("output")
-  parser.add_argument("--workdir", default=tempfile.gettempdir())
-  args = parser.parse_args()
-
+def decode_command(args) -> None:
   views, header, blob = file_views(args.pkl)
   hf_paths = _hf_onnx_paths()
   closest = closest_onnx(_view_digests(views, blob), header, hf_paths, args.workdir)
@@ -258,19 +251,43 @@ def main():
   elif (base := base_pair(views, hf_paths, args.workdir)) is None:
     raise SystemExit(f"{args.pkl}: no ONNX on {HF_MODELS} holds its weights, and no pkl of comma's shares its layout")
   print(f"wrote {args.output}, {decode(*base, args.pkl, args.output)} initializers differ from {os.path.basename(base[0])}")
-  if replays_bit_exact(args.output, args.reference):
+
+
+def gate_command(args) -> None:
+  if replays_bit_exact(args.onnx, args.reference):
     return
-  without_residual_tanh(args.output)
-  if replays_bit_exact(args.output, args.reference):
+  without_residual_tanh(args.onnx)
+  if replays_bit_exact(args.onnx, args.reference):
     print("the target adds its residual action without tanh: dropped the base graph's tanh")
     return
-  os.remove(args.output)
-  raise SystemExit(f"{args.pkl} does not replay bit for bit through {base[0]}'s graph, with or without the residual tanh")
+  raise SystemExit(f"{args.onnx} does not replay {args.reference} bit for bit, with or without the residual tanh")
 
 
-if __name__ == "__main__" and sys.argv[1:2] == ["replay"]:
-  differing = replay(*sys.argv[2:4])
+def replay_command(args) -> None:
+  differing = replay(args.compiled, args.reference)
   print("bit-exact" if not any(differing) else f"differs from the reference check frame: {differing} values per output")
   sys.exit(1 if any(differing) else 0)
-elif __name__ == "__main__":
+
+
+def main():
+  parser = argparse.ArgumentParser(description="Decode commaai's precompiled big driving model back to an ONNX, checked bit for bit against its conversion")
+  commands = parser.add_subparsers(required=True)
+  decoder = commands.add_parser("decode", help="write the ONNX holding the pkl's weights")
+  decoder.add_argument("pkl", help="commaai's big_driving_tinygrad.pkl")
+  decoder.add_argument("output")
+  decoder.add_argument("--workdir", default=tempfile.gettempdir())
+  decoder.set_defaults(command=decode_command)
+  gate = commands.add_parser("gate", help="require the ONNX to replay the pkl's conversion bit for bit, dropping its residual tanh in place if needed")
+  gate.add_argument("onnx")
+  gate.add_argument("reference", help="the pkl's plain tinygrad conversion (convert_upstream_pkl.py)")
+  gate.set_defaults(command=gate_command)
+  replayer = commands.add_parser("replay")
+  replayer.add_argument("compiled")
+  replayer.add_argument("reference")
+  replayer.set_defaults(command=replay_command)
+  args = parser.parse_args()
+  args.command(args)
+
+
+if __name__ == "__main__":
   main()

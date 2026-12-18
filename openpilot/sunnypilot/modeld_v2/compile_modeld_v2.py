@@ -28,6 +28,7 @@ if __name__ == "__main__":
   parser.add_argument('output')
   parser.add_argument('--device-input', action='append', default=[])
   parser.add_argument('--benchmark-runs', type=int, default=20)
+  parser.add_argument('--single-pass', action='store_true', help="capture on the first call, skipping the eager run: slow mocks")
   args = parser.parse_args()
 
   runner, (properties, output_shapes) = OnnxRunner(args.onnx), onnx_metadata(args.onnx)
@@ -47,9 +48,12 @@ if __name__ == "__main__":
     Tensor.realize(*(output_buffers[name].assign(value) for name, value in model(inputs).items()))
 
   check_inputs = allocate_inputs(input_specs, initialize_check_inputs) | {'output_buffers': allocate_inputs(output_specs)}
+  if args.single_pass:
+    jit.cnt = 1
+  runs = (1 if args.single_pass else 2) + args.benchmark_runs
   with record_kernel_linear() as recorded:
-    for i in range(2 + args.benchmark_runs):
-      benchmark(jit, cb=lambda t, i=i: print(f"  [{i + 1}/{2 + args.benchmark_runs}] {t * 1e3:.2f} ms"), **check_inputs)
+    for i in range(runs):
+      benchmark(jit, cb=lambda t, i=i: print(f"  [{i + 1}/{runs}] {t * 1e3:.2f} ms"), **check_inputs)
   assert len(recorded) == 1, f"expected one captured kernel list, got {len(recorded)}"
 
   frame, _ = capture_frame(jit, check_inputs, 'output_buffers', run=False)
