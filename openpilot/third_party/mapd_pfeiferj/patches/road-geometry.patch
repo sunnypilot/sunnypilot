@@ -1,0 +1,274 @@
+diff --git a/mapd.go b/mapd.go
+index ae9f4b5..f711029 100644
+--- a/mapd.go
++++ b/mapd.go
+@@ -302,0 +303,13 @@ func loop(state *State) {
++	// Publish topology before curvature smoothing removes the endpoint nodes.
++	geometry, geometryErr := GetStateRoadGeometry(state)
++	if geometryErr != nil {
++		logde(geometryErr)
++		if len(geometry) < 2 {
++			geometry = []RoadPoint{}
++		}
++	}
++	geometryData, geometryErr := json.Marshal(geometry)
++	if geometryErr == nil {
++		logwe(PutParam(MAP_ROAD_GEOMETRY, geometryData))
++	}
++
+diff --git a/params.go b/params.go
+index dc63791..1ecf1e1 100644
+--- a/params.go
++++ b/params.go
+@@ -33,0 +34 @@ var (
++	MAP_ROAD_GEOMETRY         = ParamPath("MapRoadGeometry", true)
+@@ -88,0 +90 @@ func ResetParams() {
++	_ = PutParam(MAP_ROAD_GEOMETRY, empty_array)
+diff --git a/road_geometry.go b/road_geometry.go
+new file mode 100644
+index 0000000..5a6fc46
+--- /dev/null
++++ b/road_geometry.go
+@@ -0,0 +1,57 @@
++package main
++
++import (
++	"capnproto.org/go/capnp/v3"
++	"fmt"
++)
++
++type RoadPoint struct {
++	Latitude  float64 `json:"latitude"`
++	Longitude float64 `json:"longitude"`
++}
++
++// GetStateRoadGeometry preserves endpoints lost by the curvature stencil.
++// Follow only mapd's selected directed ways, never extrapolate a road.
++func GetStateRoadGeometry(state *State) ([]RoadPoint, error) {
++	points := []RoadPoint{}
++	appendWay := func(way Way, forward bool) error {
++		// Matching repeatedly traverses the same offline message. Start a new,
++		// bounded read budget when copying geometry from the selected ways.
++		if message := capnp.Struct(way).Message(); message != nil {
++			message.ResetReadLimit(64 << 20)
++		}
++		nodes, err := way.Nodes()
++		if err != nil {
++			return err
++		}
++		if nodes.Len() < 2 {
++			return fmt.Errorf("road geometry has fewer than two nodes")
++		}
++		for i := 0; i < nodes.Len(); i++ {
++			index := i
++			if !forward {
++				index = nodes.Len() - 1 - i
++			}
++			node := nodes.At(index)
++			point := RoadPoint{node.Latitude(), node.Longitude()}
++			if i == 0 && len(points) > 0 {
++				if points[len(points)-1] != point {
++					return fmt.Errorf("disconnected road geometry")
++				}
++				continue
++			}
++			points = append(points, point)
++		}
++		return nil
++	}
++	if err := appendWay(state.CurrentWay.Way, state.CurrentWay.OnWay.IsForward); err != nil {
++		return nil, err
++	}
++	for _, next := range state.NextWays {
++		if err := appendWay(next.Way, next.IsForward); err != nil {
++			// An unavailable continuation does not invalidate the known road.
++			return points, err
++		}
++	}
++	return points, nil
++}
+diff --git a/road_geometry_test.go b/road_geometry_test.go
+new file mode 100644
+index 0000000..e32718a
+--- /dev/null
++++ b/road_geometry_test.go
+@@ -0,0 +1,128 @@
++package main
++
++import (
++	"capnproto.org/go/capnp/v3"
++	"testing"
++)
++
++func geometryWay(t *testing.T, points []RoadPoint) Way {
++	t.Helper()
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	way, err := NewWay(seg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	nodes, err := way.NewNodes(int32(len(points)))
++	if err != nil {
++		t.Fatal(err)
++	}
++	for i, p := range points {
++		nodes.At(i).SetLatitude(p.Latitude)
++		nodes.At(i).SetLongitude(p.Longitude)
++	}
++	return way
++}
++
++func TestRoadGeometryPreservesSparseEndpoints(t *testing.T) {
++	points := []RoadPoint{{49.103, 8.47}, {49.104, 8.47}, {49.1044761, 8.4705139}, {49.1048576, 8.4707902}, {49.1051843, 8.4708363}, {49.1058722, 8.4709448}, {49.107, 8.4711}, {49.11, 8.4714}}
++	state := &State{CurrentWay: CurrentWay{Way: geometryWay(t, points), OnWay: OnWayResult{IsForward: true}}}
++	geometry, err := GetStateRoadGeometry(state)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(geometry) != len(points) || geometry[len(geometry)-1] != points[len(points)-1] {
++		t.Fatal(geometry)
++	}
++	curvatures, err := GetStateCurvatures(state)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(curvatures) != 4 || curvatures[3].Latitude != points[5].Latitude {
++		t.Fatal(curvatures)
++	}
++}
++
++func TestRoadGeometryDirectionAndConnections(t *testing.T) {
++	a, b, c := RoadPoint{49, 8}, RoadPoint{49.001, 8}, RoadPoint{49.002, 8}
++	state := &State{CurrentWay: CurrentWay{Way: geometryWay(t, []RoadPoint{b, a}), OnWay: OnWayResult{IsForward: false}},
++		NextWays: []NextWayResult{{Way: geometryWay(t, []RoadPoint{c, b}), IsForward: false}}}
++	geometry, err := GetStateRoadGeometry(state)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(geometry) != 3 || geometry[0] != a || geometry[1] != b || geometry[2] != c {
++		t.Fatal(geometry)
++	}
++	state.NextWays[0].IsForward = true
++	if _, err := GetStateRoadGeometry(state); err == nil {
++		t.Fatal("accepted disconnected roads")
++	}
++}
++
++func TestRoadGeometryRetainsKnownPrefixWhenContinuationUnavailable(t *testing.T) {
++	a, b, c, d := RoadPoint{49, 8}, RoadPoint{49.001, 8}, RoadPoint{49.002, 8}, RoadPoint{49.003, 8}
++	for _, next := range []NextWayResult{{}, {Way: geometryWay(t, []RoadPoint{d, c}), IsForward: true}} {
++		state := &State{CurrentWay: CurrentWay{Way: geometryWay(t, []RoadPoint{a, b}), OnWay: OnWayResult{IsForward: true}},
++			NextWays: []NextWayResult{{Way: geometryWay(t, []RoadPoint{b, c}), IsForward: true}, next}}
++		points, err := GetStateRoadGeometry(state)
++		if err == nil {
++			t.Fatal("expected unavailable/disconnected continuation")
++		}
++		if len(points) != 3 || points[0] != a || points[2] != c {
++			t.Fatal("discarded known prefix or appended invalid branch", points)
++		}
++	}
++	state := &State{NextWays: []NextWayResult{{Way: geometryWay(t, []RoadPoint{a, b}), IsForward: true}}}
++	if points, err := GetStateRoadGeometry(state); err == nil || len(points) != 0 {
++		t.Fatal("invalid current way was not rejected")
++	}
++}
++
++func TestA5LaneOffsetDoesNotFallThroughBoundingBox(t *testing.T) {
++	a, b := RoadPoint{48.984633900000006, 8.436695400000001}, RoadPoint{48.9854086, 8.436626200000001}
++	way := geometryWay(t, []RoadPoint{a, b})
++	way.SetMinLat(a.Latitude)
++	way.SetMaxLat(b.Latitude)
++	way.SetMinLon(b.Longitude)
++	way.SetMaxLon(a.Longitude)
++	way.SetLanes(4)
++	way.SetOneWay(true)
++	way.SetRef("A 5")
++	pos := Position{48.98482347251843, 8.436787386740688, 356.6951235046599}
++	d, err := DistanceToWay(pos, way)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if d.Distance < 7 || d.Distance > 9 {
++		t.Fatal(d.Distance)
++	}
++	on, err := OnWay(way, pos, false)
++	if err != nil || !on.OnWay || !on.IsForward {
++		t.Fatal("rejected recorded lane offset", on, err)
++	}
++	pos.Bearing = 176.6951235046599
++	on, _ = OnWay(way, pos, false)
++	if on.OnWay {
++		t.Fatal("accepted opposing carriageway heading")
++	}
++	pos.Bearing = 356.6951235046599
++	pos.Longitude += .001
++	on, _ = OnWay(way, pos, true)
++	if on.OnWay {
++		t.Fatal("accepted distant road")
++	}
++}
++
++func TestRoadGeometryCanReadAfterMatcherTraversalBudget(t *testing.T) {
++	a, b := RoadPoint{49, 8}, RoadPoint{49.001, 8}
++	way := geometryWay(t, []RoadPoint{a, b})
++	state := &State{CurrentWay: CurrentWay{Way: way, OnWay: OnWayResult{IsForward: true}}}
++	capnp.Struct(way).Message().ResetReadLimit(0)
++	points, err := GetStateRoadGeometry(state)
++	if err != nil || len(points) != 2 {
++		t.Fatal("matcher budget discarded known geometry", points, err)
++	}
++}
+diff --git a/way.go b/way.go
+index 230968d..d7c4df9 100644
+--- a/way.go
++++ b/way.go
+@@ -95 +95,19 @@ func OnWay(way Way, pos Position, extended bool) (OnWayResult, error) {
+-	if pos.Latitude < way.MaxLat()+PADDING && pos.Latitude > way.MinLat()-PADDING && pos.Longitude < way.MaxLon()+PADDING && pos.Longitude > way.MinLon()-PADDING {
++	lanes := way.Lanes()
++	if lanes == 0 {
++		lanes = 2
++	}
++	maxDist := 5 + float64(lanes)*LANE_WIDTH
++	if extended {
++		maxDist *= 2
++	}
++	context := determineRoadContext(way, pos)
++	if context == CONTEXT_FREEWAY {
++		maxDist *= 1.5
++	} else if context == CONTEXT_CITY {
++		maxDist *= .8
++	}
++	// The bounding-box prefilter must cover the same physical radius as the
++	// distance check, including the longitude scale at this latitude.
++	latPadding := maxDist / R * TO_DEGREES
++	lonPadding := latPadding / math.Max(math.Abs(math.Cos(pos.Latitude*TO_RADIANS)), .01)
++	if pos.Latitude < way.MaxLat()+latPadding && pos.Latitude > way.MinLat()-latPadding && pos.Longitude < way.MaxLon()+lonPadding && pos.Longitude > way.MinLon()-lonPadding {
+@@ -99 +116,0 @@ func OnWay(way Way, pos Position, extended bool) (OnWayResult, error) {
+-			res.OnWay = false
+@@ -102,18 +119 @@ func OnWay(way Way, pos Position, extended bool) (OnWayResult, error) {
+-		lanes := way.Lanes()
+-		if lanes == 0 {
+-			lanes = 2
+-		}
+-		road_width_estimate := float64(lanes) * LANE_WIDTH
+-		max_dist := 5 + road_width_estimate
+-		if extended {
+-			max_dist = max_dist * 2
+-		}
+-
+-		context := determineRoadContext(way, pos)
+-		if context == CONTEXT_FREEWAY {
+-			max_dist = max_dist * 1.5
+-		} else if context == CONTEXT_CITY {
+-			max_dist = max_dist * 0.8
+-		}
+-
+-		if d.Distance < max_dist {
++		if d.Distance < maxDist {
+@@ -125 +124,0 @@ func OnWay(way Way, pos Position, extended bool) (OnWayResult, error) {
+-			return res, nil
+@@ -128 +126,0 @@ func OnWay(way Way, pos Position, extended bool) (OnWayResult, error) {
+-	res.OnWay = false
