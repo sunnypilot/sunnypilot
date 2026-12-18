@@ -111,7 +111,7 @@ class Controls(ControlsExt):
     CC.enabled = self.sm['selfdriveState'].enabled
 
     # Check which actuators can be enabled
-    standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
+    standstill = self.is_below_min_steer_speed(CS) or CS.standstill
 
     # Get which state to use for active lateral control
     _lat_active = self.get_lat_active(self.sm)
