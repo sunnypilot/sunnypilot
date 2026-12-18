@@ -248,6 +248,8 @@ def decode_command(args) -> None:
   closest = closest_onnx(_view_digests(views, blob), header, hf_paths, args.workdir)
   if closest is not None and closest[1] <= 1:  # comma's compile can add one constant buffer the ONNX does not hold
     base = (closest[0], args.pkl)
+    if args.own_graph_marker:
+      open(args.own_graph_marker, "w").close()
   elif (base := base_pair(views, hf_paths, args.workdir)) is None:
     raise SystemExit(f"{args.pkl}: no ONNX on {HF_MODELS} holds its weights, and no pkl of comma's shares its layout")
   print(f"wrote {args.output}, {decode(*base, args.pkl, args.output)} initializers differ from {os.path.basename(base[0])}")
@@ -276,6 +278,7 @@ def main():
   decoder.add_argument("pkl", help="commaai's big_driving_tinygrad.pkl")
   decoder.add_argument("output")
   decoder.add_argument("--workdir", default=tempfile.gettempdir())
+  decoder.add_argument("--own-graph-marker", help="created when the ONNX is the pkl's own checkpoint, whose graph needs no gate before compiling")
   decoder.set_defaults(command=decode_command)
   gate = commands.add_parser("gate", help="require the ONNX to replay the pkl's conversion bit for bit, dropping its residual tanh in place if needed")
   gate.add_argument("onnx")
