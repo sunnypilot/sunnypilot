@@ -37,7 +37,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
-from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
+from openpilot.sunnypilot.modeld_v2.gpu_state import GpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
@@ -203,6 +203,8 @@ class ModelState(ModelStateBase):
     raw_outputs = self.adapter.run()
     if self.DEV == 'AMD' and (err := Device[self.DEV].error_state.host.view(fmt='q')[0]):
       raise RuntimeError(f"chestnut failed with {err}")
+    if self.DEV == 'NV':
+      Device[self.DEV].on_sleep()  # drains the gsp's event queue: raises on a fault it reported, which tinygrad otherwise checks only once a wait stalls
 
     if after_enqueue is not None:
       after_enqueue()
@@ -282,7 +284,10 @@ def main(demo=False):
   setproctitle(PROCESS_NAME)
 
   CHESTNUT = _find_driving_pkl(get_active_bundle(chestnut=True)) is not None and (chestnut_present() or cable_connected())
-  if CHESTNUT and not Params().get_bool("ChestnutNvidia"):
+  if CHESTNUT and Params().get_bool("ChestnutNvidia"):
+    from tinygrad.runtime.ops_nv import NVDevice
+    NVDevice.wait_timeout_ms = 3000
+  elif CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
 
@@ -360,7 +365,7 @@ def main(demo=False):
                   "carControl", "controlsState", "lateralDelay"])
 
   publish_state = PublishState()
-  chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
+  chestnut_state = GpuState(pm, model.chestnut) if CHESTNUT else None
 
   # setup filter to track dropped frames
   frame_dropped_filter = FirstOrderFilter(0., 10., 1. / model.constants.MODEL_FREQ)
