@@ -120,7 +120,8 @@ class ModelState(ModelStateBase):
     if self.DEV == 'NV':  # nvidia's gsp firmware downloads on the first boot of the card, /home has no room for it
       import tinygrad.helpers
       tinygrad.helpers.cache_dir = os.path.join(Paths.model_root(), "tinygrad")
-    jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, warp_prefix(self.DEV, self.chestnut)))
+    device_map = {'NV': 'CUDA'} if self.DEV == 'CUDA' else None  # nv catalog pkls run on nvidia's own driver as cuda
+    jits = load_model(pkl_path, device_map=device_map, extend=fused_with_warp(cam_w, cam_h, warp_prefix(self.DEV, self.chestnut)))
 
     metadata = jits['metadata']
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else self.DEV

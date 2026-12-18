@@ -66,7 +66,6 @@ def sp_stats(end_event):
     'MadsUnifiedEngagementMode',
     'ModelManager_ActiveBundle',
     'ModelManager_ActiveBundleChestnut',
-    'ModelManager_ActiveBundleCuda',
     'ModelManager_ActiveBundleNv',
     'ModelManager_Favs',
     'EnableSunnylinkUploader',

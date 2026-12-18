@@ -114,10 +114,9 @@ class ModelFetcher:
   """Handles fetching and caching of model data from remote source"""
   MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v27.json"
   MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v28.json"
-  MODEL_URL_CUDA = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_cuda_v1.json"
   MODEL_URL_NV = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_nv_v1.json"
 
-  MODEL_SOURCES = ({"cuda": (MODEL_URL_CUDA, "_Cuda")} if cuda_present() else {}) | {  # first, so a ref in both catalogs resolves to cuda
+  MODEL_SOURCES = ({"nv": (MODEL_URL_NV, "_Nv")} if cuda_present() else {}) | {  # first, so a ref in both catalogs resolves to nv
     "qcom": (MODEL_URL, ""),
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
     "nv": (MODEL_URL_NV, "_Nv"),
@@ -174,6 +173,8 @@ class ModelFetcher:
   @staticmethod
   def _cache_matches_source(source: str, cached_data: dict) -> bool:
     bundles = cached_data.get("bundles", [])
+    if source == "nv":
+      return True
     if source == "chestnut":
       return any(bundle.get("is_big") is True for bundle in bundles)
     return not any(bundle.get("is_big") is True for bundle in bundles)

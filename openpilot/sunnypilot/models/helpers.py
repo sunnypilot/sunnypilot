@@ -29,7 +29,6 @@ ModelManager = custom.ModelManagerSP
 ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
-  "cuda": "ModelManager_ActiveBundleCuda",
   "nv": "ModelManager_ActiveBundleNv",
 }
 _LAST_VALIDATED_RAW: dict[str, dict | None] = {}
@@ -41,7 +40,7 @@ def cuda_present() -> bool:
 
 
 def small_source() -> str:
-  return "cuda" if cuda_present() else "qcom"
+  return "nv" if cuda_present() else "qcom"
 
 
 def big_source(params: Params | None = None) -> str:
