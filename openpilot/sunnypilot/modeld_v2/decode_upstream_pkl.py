@@ -129,8 +129,8 @@ def base_pair(views, hf_paths: list[str], workdir: str) -> tuple[str, str] | Non
 def decode(base_onnx: str, base_pkl: str, target_pkl: str, out_path: str) -> int:
   import onnx
   from onnx import numpy_helper
-  views, _, base_blob = file_views(base_pkl)
-  target_views, _, target_blob = file_views(target_pkl)
+  views, base_header, base_blob = file_views(base_pkl)
+  target_views, target_header, target_blob = file_views(target_pkl)
   if target_views != views:
     raise ValueError(f"{target_pkl} lays its weights out differently from {base_pkl}")
   indices_by_digest = collections.defaultdict(list)
@@ -155,6 +155,14 @@ def decode(base_onnx: str, base_pkl: str, target_pkl: str, out_path: str) -> int
     initializer.CopyFrom(numpy_helper.from_array(replacement, initializer.name))
   if unplaced := [index for index in range(len(views)) if index not in used and view_bytes(target_blob, index) != view_bytes(base_blob, index)]:
     raise ValueError(f"{len(unplaced)} of {len(views)} pkl buffers differ from the base and match no initializer of {base_onnx}")
+  if CHECKPOINT.sub(b"", base_header) != CHECKPOINT.sub(b"", target_header):  # ETCW kept its layout but adds the residual action raw
+    producers = {output: node for node in model.graph.node for output in node.output}
+    tanh, = [node for node in model.graph.node if node.op_type == "Tanh" and node.input[0] in producers
+             and any("final_layer.residual_action" in name for name in producers[node.input[0]].input)]
+    for node in model.graph.node:
+      node.input[:] = [tanh.input[0] if name == tanh.output[0] else name for name in node.input]
+    model.graph.node.remove(tanh)
+    print("its kernels differ from the base's: dropped the residual action's tanh")
   onnx.save(model, out_path)
   return changed
 
