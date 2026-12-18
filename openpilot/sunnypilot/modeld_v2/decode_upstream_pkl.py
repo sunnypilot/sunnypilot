@@ -31,6 +31,8 @@ class _Anything:
 
 
 class _ViewUnpickler(pickle.Unpickler):
+  views: list[tuple[int, int]]
+
   def find_class(self, module, name): return _Anything
 
   def persistent_load(self, persistent_id):
@@ -74,7 +76,7 @@ def _upstream_pkl_url(sha: str) -> str | None:
   for path in UPSTREAM_PKL_PATHS:
     try:
       pointer = _read(f"https://raw.githubusercontent.com/commaai/openpilot/{sha}/{path}").decode()
-      oid, size = re.search(r"sha256:(\w+)", pointer).group(1), int(re.search(r"size (\d+)", pointer).group(1))
+      oid, size = re.findall(r"sha256:(\w+)", pointer)[0], int(re.findall(r"size (\d+)", pointer)[0])
     except Exception:
       continue
     for bucket in LFS_BUCKETS:
@@ -84,7 +86,7 @@ def _upstream_pkl_url(sha: str) -> str | None:
       except Exception:
         pass
     try:
-      endpoint = re.search(r"url\s*=\s*(\S+)", _read(f"https://raw.githubusercontent.com/commaai/openpilot/{sha}/.lfsconfig").decode()).group(1)
+      endpoint = re.findall(r"url\s*=\s*(\S+)", _read(f"https://raw.githubusercontent.com/commaai/openpilot/{sha}/.lfsconfig").decode())[0]
       body = json.dumps({"operation": "download", "transfer": ["basic"], "objects": [{"oid": oid, "size": size}]}).encode()
       lfs_json = {"Accept": "application/vnd.git-lfs+json", "Content-Type": "application/vnd.git-lfs+json"}
       return json.loads(_read(endpoint + "/objects/batch", data=body, headers=lfs_json))["objects"][0]["actions"]["download"]["href"]
@@ -111,8 +113,9 @@ def closest_onnx(digests: list[str], header: bytes, hf_paths: list[str], workdir
 def base_pair(views, hf_paths: list[str], workdir: str) -> tuple[str, str] | None:
   for upstream_path in UPSTREAM_PKL_PATHS:
     for commit in json.loads(_read(f"https://api.github.com/repos/commaai/openpilot/commits?path={upstream_path}&per_page=100")):
+      if (url := _upstream_pkl_url(commit["sha"])) is None:
+        continue
       try:
-        url = _upstream_pkl_url(commit["sha"])
         header = _read(url, 8, 8 + struct.unpack("<q", _read(url, 0, 7))[0] - 1)
         if _header_views(header) != views:
           continue
@@ -194,7 +197,9 @@ def main():
       base = (closest[0], paths[0])
     elif (base := base_pair(views, hf_paths, paths[2])) is None:
       raise SystemExit(f"{paths[0]}: no ONNX on {HF_MODELS} holds its weights, and no pkl of comma's shares its layout")
-    print(f"wrote {paths[1]}, {decode(*base, paths[0], paths[1])} initializers differ from {os.path.basename(base[0])}")
+    changed = decode(*base, paths[0], paths[1])
+    with open(paths[1], "rb") as file:
+      print(f"wrote {paths[1]} (sha256 {hashlib.sha256(file.read()).hexdigest()}), {changed} initializers differ from {os.path.basename(base[0])}")
   elif command == "gate":  # gate <decoded onnx> <comma's pkl converted by convert_upstream_pkl.py>
     with tempfile.TemporaryDirectory() as directory:
       compiled = os.path.join(directory, "big_driving_tinygrad.pkl")

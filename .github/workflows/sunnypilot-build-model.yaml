@@ -187,7 +187,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install LLVM 20 and ROCm comgr for the amd mock
-        if: inputs.target_hardware == 'chestnut' || inputs.big_model
+        if: inputs.target_hardware == 'chestnut' || matrix.role == 'gate'
         uses: ./.github/workflows/setup-amd-mock
         with:
           emu_cache: build

@@ -39,7 +39,7 @@ class _Blobs:  # the model's and the warp's blobs as one address space, for a pa
 
 
 def warp_prefix(device: str, chestnut: bool) -> str:
-  return {"NV": "nv_", "CUDA": "nv_"}.get(device, "big_" if chestnut else "")
+  return "nv_" if device in ("NV", "CUDA") else "big_" if chestnut else ""
 
 
 def fused_with_warp(cam_w: int, cam_h: int, prefix: str):  # load_model's extend: a native model runs upload, warp and model as one submit

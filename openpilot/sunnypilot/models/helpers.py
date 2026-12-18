@@ -38,13 +38,17 @@ def cuda_present() -> bool:
   return not COMMA_HARDWARE and ctypes.util.find_library("cuda") is not None
 
 
-def probe_chestnut_vendor(params: Params) -> None:
+def probe_chestnut_vendor(params: Params) -> bool:
   # libusb keeps the bridge claimed until its process exits, so a child reads the gpu behind it and modeld opens it later
   try:
     vendor = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.models.helpers"], capture_output=True, text=True, timeout=30, check=True)
-    params.put_bool("ChestnutNvidia", vendor.stdout.strip() == "0x10de")
   except Exception:
     cloudlog.exception("chestnut vendor probe failed")
+    return False
+  if (nvidia := vendor.stdout.strip() == "0x10de") != params.get_bool("ChestnutNvidia"):
+    params.put_bool("ChestnutNvidia", nvidia)
+    _LAST_VALIDATED_RAW.clear()  # the same ref names another catalog's artifacts now
+  return True
 
 
 def _compute_hash(file_path: str) -> str | None:

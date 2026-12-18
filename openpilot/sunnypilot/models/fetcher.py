@@ -175,8 +175,8 @@ class ModelFetcher:
 
   def _cache_matches_source(self, source: str, cached_data: dict) -> bool:
     bundles = cached_data.get("bundles", [])
-    if "url" in cached_data:
-      return cached_data["url"] == self.model_url(source)
+    if "url" in cached_data or self.model_url(source) == self.MODEL_URL_NV:
+      return cached_data.get("url") == self.model_url(source)
     if source == "chestnut":
       return any(bundle.get("is_big") is True for bundle in bundles)
     return not any(bundle.get("is_big") is True for bundle in bundles)
@@ -191,7 +191,7 @@ class ModelFetcher:
     if cached_data and not is_expired:
       # a source is refetched over a mismatch at most once per process: if the fresh
       # manifest still mismatches, the URL is authoritative and the cache is trusted
-      if self._cache_matches_source(source, cached_data) or source in self._refetched:
+      if self._cache_matches_source(source, cached_data) or (source in self._refetched and "url" not in cached_data):
         try:
           parsed = self.model_parser.parse_models(cached_data)
         except Exception:
