@@ -4,6 +4,7 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import base64
 import json
 
 from cryptography.hazmat.primitives import serialization
@@ -599,6 +600,15 @@ class TestRpcOverSession(OpenpilotTestCase):
     assert phone.rpc("params.set", 0.0, {"values": {"CarParamsSP": "x"}})["result"] == {"ok": ["CarParamsSP"]}
     got = phone.rpc("params.get", 0.0, {"keys": ["CarParamsSP", "SunnylinkTempFault"]})
     assert got["result"] == {"values": {"CarParamsSP": "x", "SunnylinkTempFault": None}}
+
+  def test_params_get_returns_bytes_as_base64(self, mocker):
+    h, phone = self.session(mocker)
+    raw = b"\x00\x01HYUNDAI_IONIQ_5"
+    h.params.known.add("CarParamsPersistent")
+    h.params.types["CarParamsPersistent"] = ParamKeyType.BYTES
+    h.params.data["CarParamsPersistent"] = raw
+    got = phone.rpc("params.get", 0.0, {"keys": ["CarParamsPersistent"]})
+    assert got["result"] == {"values": {"CarParamsPersistent": base64.b64encode(raw).decode("ascii")}}
 
   def test_params_get_unset_reads_like_sunnylink(self, mocker):
     h, phone = self.session(mocker)
