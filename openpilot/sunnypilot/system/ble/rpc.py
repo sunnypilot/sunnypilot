@@ -220,7 +220,7 @@ class Rpc:
       value = self._params.get(key, return_default=True) if key in known else None
       if value is None and key in known:
         value = UNSET_VALUES.get(self._params.get_type(key))
-      values[key] = None if isinstance(value, bytes) else value  # raw bytes have no JSON form
+      values[key] = base64.b64encode(value).decode("ascii") if isinstance(value, bytes) else value
     return {"values": values}
 
   def _set(self, args: dict) -> dict:
