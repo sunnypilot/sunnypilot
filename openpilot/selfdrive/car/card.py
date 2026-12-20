@@ -12,7 +12,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
-from opendbc.car import DT_CTRL, structs
+from opendbc.car import Bus, DT_CTRL, structs
+from openpilot.selfdrive.car.ford_set import FordSet
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
@@ -79,6 +80,7 @@ class Car:
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
     self.CS_SP_prev = custom.CarStateSP.new_message()
+    self.ford_set = FordSet()
     self.initialized_prev = False
 
     self.last_actuators_output = structs.CarControl.Actuators()
@@ -193,6 +195,12 @@ class Car:
     # Update carState from CAN
     CS, CS_SP = self.CI.update(can_list)
     CS_SP = convert_to_capnp(CS_SP)
+    if self.CP.brand == 'ford' and self.CP.pcmCruise and self.CP.openpilotLongitudinalControl:
+      pt = self.CI.can_parsers[Bus.pt]
+      now = can_list[-1][0] if can_list else 0
+      valid = CS.canValid and not (CS.gasPressed or CS.brakePressed)
+      CS_SP.fordSetPress, CS_SP.fordSetStep, CS_SP.fordSetSpeed = self.ford_set.update(pt, now, CS.cruiseState.speed, valid)
+      CS_SP.fordSetUp = self.ford_set.up
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
