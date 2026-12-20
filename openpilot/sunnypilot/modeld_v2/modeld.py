@@ -78,8 +78,8 @@ def _find_driving_pkl(bundle):
   return None
 
 
-TRUE_SPEED_ACTION_KEY = 'action_true_speed'  # output_slices marker: the model's lateral action is curvature * v^2 with the true speed
-LEGACY_ACTION_CURVATURE_MIN_SPEED = 2.5  # models trained before the marker learned their action through this floor
+ACTION_CURVATURE_SPEED_KEY = 'action_curvature_speed'  # output_slices marker, not a real output: the lateral action is curvature * stop^2 at every speed
+LEGACY_ACTION_CURVATURE_MIN_SPEED = 2.5  # models without the marker learned their action as curvature * max(v, 2.5)^2
 
 
 class FrameMeta:
@@ -134,8 +134,8 @@ class ModelState(ModelStateBase):
     self.numpy_inputs = self.adapter.numpy_inputs
     self._policy_keys = self.adapter._policy_keys
     self._has_on_policy = self.adapter._has_on_policy
-    trained_on_true_speed = any(TRUE_SPEED_ACTION_KEY in slices for slices in (self.vision_output_slices, self.policy_output_slices or {}))
-    self.action_curvature_min_speed = self.MIN_LAT_CONTROL_SPEED if trained_on_true_speed else LEGACY_ACTION_CURVATURE_MIN_SPEED
+    self.action_curvature_speed = next((slices[ACTION_CURVATURE_SPEED_KEY].stop for slices in (self.vision_output_slices, self.policy_output_slices or {})
+                                        if ACTION_CURVATURE_SPEED_KEY in slices), None)
     self._desire_key = self.adapter._desire_key
     self._road_key = self.adapter._road_key
     self._wide_key = self.adapter._wide_key
@@ -255,7 +255,8 @@ class ModelState(ModelStateBase):
       desired_curvature = get_curvature_from_output(model_output, curvature_plan, v_ego, lat_action_t, self.mlsim)
     else:
       desired_accel = model_output['action'][0, 1]
-      desired_curvature = model_output['action'][0, 0] / (max(self.action_curvature_min_speed, v_ego))**2
+      action_speed = self.action_curvature_speed if self.action_curvature_speed is not None else max(LEGACY_ACTION_CURVATURE_MIN_SPEED, v_ego)
+      desired_curvature = model_output['action'][0, 0] / action_speed**2
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
