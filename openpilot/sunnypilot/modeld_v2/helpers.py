@@ -27,7 +27,7 @@ MAGIC = b"SPTGPLN1"
 ALIGNMENT = 256
 METADATA_TYPES = ("slice", "tuple", "list", "dict", "set", "frozenset", "complex")
 RUNTIME_ENVIRONMENT = ("GMMU", "AMD_AQL", "AMD_DISABLE_SDMA", "GRAPH_ONE_KERNEL")
-MAP_NORESERVE = 0x4000
+MAP_NORESERVE = 0x4000  # not in python 3.12's mmap; without it the kernel charges a private writable map up front and, with no swap, refuses a big model
 
 
 def _patch_system_flock_acquire():
@@ -103,15 +103,11 @@ def write_bundle(path: str, parts: dict, extras: dict | None = None):
     file.write(MAGIC + struct.pack("<Q", len(header)) + header + bytes(-(len(MAGIC) + 8 + len(header)) % ALIGNMENT))
     file.writelines(blob.chunks)
 
-def _map_private(fileno: int) -> mmap.mmap:
-  if sys.platform != "linux":
-    return mmap.mmap(fileno, 0, access=mmap.ACCESS_COPY)
-  # lets a big model map when free memory is short
-  return mmap.mmap(fileno, 0, flags=mmap.MAP_PRIVATE | MAP_NORESERVE, prot=mmap.PROT_READ | mmap.PROT_WRITE)
 
 def read_parts(path: str) -> tuple[dict, dict]:
   with open(path, "rb") as file:
-    data = memoryview(_map_private(file.fileno()))
+    flags = mmap.MAP_PRIVATE | (MAP_NORESERVE if sys.platform == "linux" else 0)
+    data = memoryview(mmap.mmap(file.fileno(), 0, flags=flags, prot=mmap.PROT_READ | mmap.PROT_WRITE))
   if bytes(data[:len(MAGIC)]) != MAGIC:
     raise ValueError(f"{path} is not a plain tinygrad model, recompile it with compile_modeld.py")
   start = len(MAGIC) + 8 + struct.unpack_from("<Q", data, len(MAGIC))[0]
