@@ -1,3 +1,9 @@
+"""
+Copyright (c) 2021-, sunnypilot, and a number of other contributors.
+
+This file is part of sunnypilot and is licensed under the MIT License.
+See the LICENSE.md file in the root directory for more details.
+"""
 import numpy as np
 
 HIGHEST_PLAUSIBLE_LIMIT = 45.
@@ -44,7 +50,7 @@ class SpeedLimitInput:
 
   def update(self, sm) -> np.ndarray:
     resolver = sm['longitudinalPlanSP'].speedLimit.resolver
-    limit = resolver.speedLimit if sm.valid['longitudinalPlanSP'] and resolver.speedLimitValid else 0.
+    limit = resolver.speedLimit if sm.alive['longitudinalPlanSP'] and sm.valid['longitudinalPlanSP'] and resolver.speedLimitValid else 0.
     if self.width == 1:
       self.value[0] = limit if 0. < limit < HIGHEST_PLAUSIBLE_LIMIT else 0.
       return self.value
