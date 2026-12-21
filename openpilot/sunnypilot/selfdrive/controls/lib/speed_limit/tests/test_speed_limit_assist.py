@@ -194,8 +194,21 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     for _ in range(timer):
       self._pcm_step(49)
     for gas in (True, False):
-      assert self._pcm_step(49, gas) == 38
+      self._pcm_step(49, gas)
+      assert self.sla.output_v_target == V_CRUISE_UNSET
       assert self.sla.state == SpeedLimitAssistState.inactive and not self.events_sp.names
+
+  def test_non_ford_pcm_timeout_releases_cap(self):
+    self._engage_pcm(49, ford=False)
+    a = self.sla
+    assert a.state == SpeedLimitAssistState.preActive
+    for _ in range(a.pre_active_timer - 1):
+      assert self._pcm_step(49) == 38
+    for _ in range(int(2 / DT_MDL)):
+      self._pcm_step(49)
+      assert a.output_v_target == V_CRUISE_UNSET
+      assert a.state == a.reported_state == SpeedLimitAssistState.inactive
+      assert not a.is_enabled and a._prompt_cap is None
 
   def test_release_only_when_binding(self):
     self._engage_pcm(30)

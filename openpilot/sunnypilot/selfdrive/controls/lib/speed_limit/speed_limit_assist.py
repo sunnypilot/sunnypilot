@@ -539,8 +539,10 @@ class SpeedLimitAssist:
         elif old_zone != self._zone or not self.is_enabled:
           self._prompt_cap = self._accepted
 
-      # A prompt may lower the planner ceiling. Timeout is neither consent
-      # to accelerate nor confirmation. Keep the ceiling separate from state.
+      # On non-Ford timeout, drop both the ceiling and its release ramp.
+      if not self._ford and self._state_prev == SpeedLimitAssistState.preActive and self.state == SpeedLimitAssistState.inactive:
+        self._prompt_cap = self._release = None
+
       if not self._has_speed_limit or self.state == SpeedLimitAssistState.disabled or self.is_active:
         self._prompt_cap = None
       elif self._prompt_cap is not None or self.state == SpeedLimitAssistState.preActive:
