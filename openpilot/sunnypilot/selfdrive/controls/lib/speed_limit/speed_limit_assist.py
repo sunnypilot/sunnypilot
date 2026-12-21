@@ -474,12 +474,12 @@ class SpeedLimitAssist:
       stamp, sign, cap, speed, up = pending
       settled = (step in (0, stamp) and 0 <= now - stamp <= 200_000_000 and
                  (zone, target, cruise) == (sign, cap, speed))
-    if (step > self._seen and 0 <= now - step <= 200_000_000 and self._barrier < buttons.fordSetPress <= step
+    if (buttons is not None and step > self._seen and 0 <= now - step <= 200_000_000 and self._barrier < buttons.fordSetPress <= step
         and abs(buttons.fordSetSpeed - cruise) < 0.01 and 0 < cruise < 50):
       self._seen = step
       self._settling = (step, zone, target, cruise, buttons.fordSetUp)
 
-    if zone > self._zone > 0:
+    if zone > self._zone > 0 and target is not None:
       if self._candidate != (zone, target):
         self._candidate = (zone, target)
         self._since = self.frame
@@ -561,7 +561,8 @@ class SpeedLimitAssist:
       if self._manual_cap is not None:
         if old_manual != self._manual_cap:
           events_sp.add(EventNameSP.speedLimitPreActive)
-      elif self.state == SpeedLimitAssistState.preActive and self._speed_limit > 0 and 0 < self._accepted < v_cruise_cluster:
+      elif (self.state == SpeedLimitAssistState.preActive and self._speed_limit > 0 and
+            self._accepted is not None and 0 < self._accepted < v_cruise_cluster):
         events_sp.add(EventNameSP.speedLimitPreActive)
     else:
       self.update_events(events_sp)

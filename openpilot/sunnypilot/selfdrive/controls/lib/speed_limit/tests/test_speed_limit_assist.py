@@ -6,10 +6,11 @@ See the LICENSE.md file in the root directory for more details.
 """
 
 import time
+from typing import cast
 
 from openpilot.common.parameterized import parameterized
 
-from openpilot.cereal import custom
+from openpilot.cereal import custom, messaging
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.rivian.values import CAR as RIVIAN
 from opendbc.car.structs import car
@@ -128,12 +129,13 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     cp = Obj(openpilotLongitudinalControl=True, pcmCruise=True)
     resolver = Obj(speedLimitValid=True, speedLimitFinalLast=40 * CV.MPH_TO_MS)
     plan = Obj(speedLimit=Obj(resolver=resolver, assist=Obj(vTarget=20 * CV.MPH_TO_MS, manualCap=0., confirmSpeed=70)))
+    sm = cast(messaging.SubMaster, {'longitudinalPlanSP': plan})
 
     def banner(mph):
       cs = Obj(vCruiseCluster=mph * CV.MPH_TO_KPH)
-      return speed_limit_pre_active_alert(cp, cs, {'longitudinalPlanSP': plan}, False, 0, None).alert_text_1
+      return speed_limit_pre_active_alert(cp, cs, sm, False, 0, None).alert_text_1
 
-    prompt = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=45 * CV.MPH_TO_KPH), {'longitudinalPlanSP': plan}, False, 0, None)
+    prompt = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=45 * CV.MPH_TO_KPH), sm, False, 0, None)
     assert prompt.duration == int(.1 / DT_CTRL)
     assert banner(45) == 'SLA: 20 mph · set cruise to 70 mph to confirm'
     plan.speedLimit.assist.vTarget = 40 * CV.MPH_TO_MS
@@ -143,7 +145,7 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     assert not banner(45)
     plan.speedLimit.assist.manualCap = 77 * CV.MPH_TO_MS
     assert banner(77) == 'Manual cap 77 mph · until next limit change'
-    alert = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=124.), {'longitudinalPlanSP': plan}, True, 0, None)
+    alert = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=124.), sm, True, 0, None)
     assert alert.alert_text_1 == 'Manual cap 124 km/h · until next limit change'
     assert alert.duration == int(1.5 / DT_CTRL)
 
