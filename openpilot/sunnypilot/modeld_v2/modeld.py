@@ -11,6 +11,7 @@ from functools import partial
 import gc
 import os
 os.environ['GMMU'] = '0'
+os.environ['QCOM_PRIORITY'] = '1'
 from tinygrad.device import Device
 import numpy as np
 import threading
@@ -24,6 +25,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.messaging import PubMaster, SubMaster
+from openpilot.sunnypilot.modeld_v2.speed_limit_input import SpeedLimitInput
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
@@ -74,6 +76,10 @@ def _find_driving_pkl(bundle):
   if _pkl_exists(pkl_path):
     return pkl_path
   return None
+
+
+ACTION_CURVATURE_SPEED_KEY = 'action_curvature_speed'  # output_slices marker, not a real output: the lateral action is curvature * stop^2 at every speed
+LEGACY_ACTION_CURVATURE_MIN_SPEED = 2.5  # models without the marker learned their action as curvature * max(v, 2.5)^2
 
 
 class FrameMeta:
@@ -128,6 +134,8 @@ class ModelState(ModelStateBase):
     self.numpy_inputs = self.adapter.numpy_inputs
     self._policy_keys = self.adapter._policy_keys
     self._has_on_policy = self.adapter._has_on_policy
+    self.action_curvature_speed = next((slices[ACTION_CURVATURE_SPEED_KEY].stop for slices in (self.vision_output_slices, self.policy_output_slices or {})
+                                        if ACTION_CURVATURE_SPEED_KEY in slices), None)
     self._desire_key = self.adapter._desire_key
     self._road_key = self.adapter._road_key
     self._wide_key = self.adapter._wide_key
@@ -252,7 +260,8 @@ class ModelState(ModelStateBase):
       desired_curvature = get_curvature_from_output(model_output, curvature_plan, v_ego, lat_action_t, self.mlsim)
     else:
       desired_accel = model_output['action'][0, 1]
-      desired_curvature = model_output['action'][0, 0] / (max(2.5, v_ego))**2
+      action_speed = self.action_curvature_speed if self.action_curvature_speed is not None else max(LEGACY_ACTION_CURVATURE_MIN_SPEED, v_ego)
+      desired_curvature = model_output['action'][0, 0] / action_speed**2
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -350,7 +359,8 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", "longitudinalPlanSP", "radarTracks"])
+  speed_limit_input = SpeedLimitInput(1)
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -483,7 +493,9 @@ def main(demo=False):
       inputs['action_t'] = np.array([lat_action_t, long_action_t], dtype=np.float32)
 
     if 'speed_limit' in model.numpy_inputs:
-      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+      if speed_limit_input.width != model.numpy_inputs['speed_limit'].size:
+        speed_limit_input = SpeedLimitInput(model.numpy_inputs['speed_limit'].size)
+      inputs['speed_limit'] = speed_limit_input.update(sm).reshape(model.numpy_inputs['speed_limit'].shape)
 
     mt1 = time.perf_counter()
     try:

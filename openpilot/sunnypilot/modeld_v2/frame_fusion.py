@@ -41,12 +41,15 @@ class _Blobs:  # the model's and the warp's blobs as one address space, for a pa
 def fused_with_warp(cam_w: int, cam_h: int, chestnut: bool):  # load_model's extend: a native model runs upload, warp and model as one submit
   models, big = f"{BASEDIR}/openpilot/sunnypilot/modeld_v2/models", 'big_' if chestnut else ''
   return partial(frame_part, f"{models}/{big}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl",
-                 light_warp_path=f"{models}/{big}driving_lightwarp_{cam_w}x{cam_h}_tinygrad.pkl")
+                 light_warp_path=f"{models}/{big}driving_lightwarp_{cam_w}x{cam_h}_tinygrad.pkl",
+                 foveated_warp_path=f"{models}/{big}driving_foveatedwarp_{cam_w}x{cam_h}_tinygrad.pkl")
 
 
-def frame_part(warp_path: str, parts: dict, extras: dict, light_warp_path: str = "") -> dict:
+def frame_part(warp_path: str, parts: dict, extras: dict, light_warp_path: str = "", foveated_warp_path: str = "") -> dict:
   if "input_specs" not in extras:  # a legacy model warps in its own parts
     return {}
+  if extras["metadata"].get("metadata", {}).get("view") == "foveated":
+    warp_path = foveated_warp_path
   (model, model_blob), (warp, warp_blob) = parts["run"], read_parts(warp_path)[0]["run"]
   states = sorted(name for name in extras["input_specs"] if f"next_{name}" in extras["metadata"]["output_shapes"])
   host = host_shapes({name: shape for name, (shape, _, _) in extras["input_specs"].items()}, states)
