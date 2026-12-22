@@ -270,3 +270,12 @@ sections:
       key: AutoLaneChangeTimer
       op: '>'
       value: 0
+- id: corner_apex
+  title: Corner Apex Shaper
+  description: Curve entry setup, early turn-in delay, and lane-line protection
+  items:
+  - key: CornerApexShaping
+    widget: toggle
+    title: Corner Apex Shaper
+    description: Shapes steering on curves above 15 mph (24 km/h) by setting up slightly wide before turn-in, delaying early
+      turn-in, and guarding lane lines through the turn. Pauses during lane changes, blind spot alerts, or steering override.

@@ -96,6 +96,15 @@ class SteeringLayout(Widget):
       title=lambda: tr("Neural Network Lateral Control (NNLC)"),
       description=""
     )
+    self._corner_apex_toggle = toggle_item_sp(
+      param="CornerApexShaping",
+      title=lambda: tr("Corner Apex Shaper"),
+      description=lambda: tr(
+        "Shapes steering on curves above 15 mph (24 km/h) by setting up slightly wide before turn-in, " +
+        "delaying early turn-in, and guarding lane lines through the turn. " +
+        "Pauses during lane changes, blind spot alerts, or steering override."
+      ),
+    )
 
     items = [
       self._mads_toggle,
@@ -111,6 +120,8 @@ class SteeringLayout(Widget):
       self._torque_customization_button,
       LineSeparatorSP(40),
       self._nnlc_toggle,
+      LineSeparatorSP(40),
+      self._corner_apex_toggle,
     ]
     return items
 

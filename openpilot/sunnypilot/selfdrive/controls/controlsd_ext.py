@@ -16,6 +16,7 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.corner_apex import CornerApexShaper
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 
 
@@ -26,6 +27,8 @@ class ControlsExt(ModelStateBase):
     self.params = params
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
+    self.corner_apex = CornerApexShaper(self.params)
+    self._corner_apex_model_frame: int = -1
     self.lat_active = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
@@ -45,11 +48,43 @@ class ControlsExt(ModelStateBase):
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
+      self.corner_apex.get_params()
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
 
       self._param_update_time = time.monotonic()
+
+  def shape_desired_curvature(
+    self,
+    sm: messaging.SubMaster,
+    lat_active: bool,
+    v_ego: float,
+    current_curvature: float,
+    model_desired_curvature: float,
+    CS: structs.CarState,
+  ) -> float:
+    if not self.corner_apex.enabled:
+      if self.corner_apex.delta_curvature != 0.0:
+        self.corner_apex.reset()
+      return model_desired_curvature
+
+    model_v2 = sm['modelV2']
+    model_frame = sm.recv_frame['modelV2']
+    if model_frame != self._corner_apex_model_frame:
+      self._corner_apex_model_frame = model_frame
+      self.corner_apex.update_model(model_v2)
+
+    lane_change_active = model_v2.meta.laneChangeState != log.LaneChangeState.off
+    delta_curv = self.corner_apex.update(
+      lat_active,
+      v_ego,
+      current_curvature,
+      model_desired_curvature,
+      CS,
+      lane_change_active,
+    )
+    return model_desired_curvature + delta_curv
 
   def get_lat_active(self, sm: messaging.SubMaster) -> bool:
     self.lat_active = self._get_lat_active(sm)
