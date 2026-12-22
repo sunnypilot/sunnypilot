@@ -130,3 +130,25 @@ class TestCameraOffset(OpenpilotTestCase):
     expected_v_horizon = intrinsics_main[1, 2] - intrinsics_main[1, 1] * np.tan(pitch)
     np.testing.assert_almost_equal(shear[0, 1], self.camera_offset.actual_camera_offset / height, decimal=4)
     np.testing.assert_almost_equal(shear[0, 2], -self.camera_offset.actual_camera_offset / height * expected_v_horizon, decimal=4)
+
+  def test_update_uses_given_extra_intrinsics(self):
+    # narrow-only setups build the extra transform from the narrow camera, the shear must use the same intrinsics
+    height = 1.2
+    pitch = np.radians(-8.0)
+    sm = MockStruct(
+      deviceState=MockStruct(deviceType='mici'),
+      narrowRoadCameraState=MockStruct(sensor='os04c10'),
+      extrinsicsCalibration=MockStruct(rpyCalib=[0.0, pitch, 0.0], height=[height])
+    )
+    intrinsics = self.dc.narrow_road.intrinsics
+    device_from_calib_euler = np.array(sm['extrinsicsCalibration'].rpyCalib, dtype=np.float32)
+    main_transform = get_warp_matrix(device_from_calib_euler, intrinsics, False).astype(np.float32)
+    extra_transform = get_warp_matrix(device_from_calib_euler, intrinsics, True).astype(np.float32)
+
+    self.camera_offset.set_offset(0.2)
+    for _ in range(100):
+      _, extra_out = self.camera_offset.update(main_transform, extra_transform, sm, False, intrinsics)
+
+    shear = extra_out @ np.linalg.inv(extra_transform)
+    expected_v_horizon = intrinsics[1, 2] - intrinsics[1, 1] * np.tan(pitch)
+    np.testing.assert_almost_equal(shear[0, 2], -self.camera_offset.actual_camera_offset / height * expected_v_horizon, decimal=3)

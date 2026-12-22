@@ -47,7 +47,8 @@ class CameraOffsetHelper:
       self.actual_camera_offset = self.camera_offset
       self._initialized = True
 
-  def update(self, model_transform_main, model_transform_extra, sm, main_wide_camera):
+  def update(self, model_transform_main, model_transform_extra, sm, main_wide_camera, intrinsics_extra=None):
+    # intrinsics_extra: the intrinsics the extra transform was built from, the wide camera's unless given
     self.actual_camera_offset = (0.9 * self.actual_camera_offset) + (0.1 * self.camera_offset)
     dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
     height = sm["extrinsicsCalibration"].height[0] if sm['extrinsicsCalibration'].height else 1.22
@@ -57,7 +58,8 @@ class CameraOffsetHelper:
     v_horizon_main = self.get_v_horizon(intrinsics_main, rpy_calib)
     model_transform_main = self.apply_camera_offset(model_transform_main, height, self.actual_camera_offset, v_horizon_main)
 
-    intrinsics_extra = dc.wide_road.intrinsics
+    if intrinsics_extra is None:
+      intrinsics_extra = dc.wide_road.intrinsics
     v_horizon_extra = self.get_v_horizon(intrinsics_extra, rpy_calib)
     model_transform_extra = self.apply_camera_offset(model_transform_extra, height, self.actual_camera_offset, v_horizon_extra)
     return model_transform_main, model_transform_extra
