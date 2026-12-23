@@ -275,6 +275,20 @@ def _program_uop(call: dict, lib: bytes):
                                UOp(Ops.SOURCE, arg=""), UOp(Ops.BINARY, arg=lib)), arg=info)
 
 
+def captured_parts(jit) -> tuple[Any, tuple, list]:
+  if hasattr(captured := jit.captured, "_linear"):
+    return captured._linear, getattr(captured, "_externs", ()), list(captured.expected_names)
+  linear, expected, held, _ = captured.src
+  return linear, held.src, list(expected.arg)
+
+
+def replace_captured_linear(jit, linear) -> None:
+  if hasattr(jit.captured, "_linear"):
+    jit.captured._linear = linear
+  else:
+    jit.captured = jit.captured.replace(src=(linear, *jit.captured.src[1:]))
+
+
 def _input_tensors(kwargs: dict) -> list:  # in _prepare_jit_inputs' order
   from tinygrad import Tensor
   tensors = [t for _, t in sorted(kwargs.items()) if t.__class__ is Tensor]
@@ -296,7 +310,8 @@ class _Jit:
       tensors = _input_tensors(kwargs)
       if all(t.uop.is_realized for t in tensors):
         return self.captured([t.uop.src[0] if t.uop.op is Ops.UNSHARD else t.uop for t in tensors], {})
-    input_uops, var_vals, names, _ = jit._prepare_jit_inputs(args, kwargs)
+    input_uops, var_vals, expected, *_ = jit._prepare_jit_inputs(args, kwargs)
+    names = expected if isinstance(expected, list) else list(expected.arg)
     if names != self.input_names:
       raise ValueError(f"expected inputs {self.input_names}, got {names}")
     if not args and not var_vals:
@@ -343,8 +358,12 @@ class PlainJit(_Jit):
 
     returned = [Tensor(argument(t)).reshape(tuple(t["shape"])) for t in header["returns"]["tensors"]]
     ret = {"NoneType": None, "Tensor": returned[0] if returned else None, "tuple": tuple(returned), "list": returned}[header["returns"]["kind"]]
-    captured_args: tuple[Any, ...] = (ret, linear, header["input_names"], []) if takes_inputs else (ret, linear, (), header["input_names"], [], {})
-    captured = jit.CapturedJit(*captured_args)
+    if hasattr(jit, "CapturedJit"):
+      captured_args: tuple[Any, ...] = (ret, linear, header["input_names"], []) if takes_inputs else (ret, linear, (), header["input_names"], [], {})
+      captured = jit.CapturedJit(*captured_args)
+    else:
+      expected = UOp.sink(arg=tuple(header["input_names"]))
+      captured = jit._TinyJit(None, UOp.sink(linear, expected, UOp.sink(), jit._ret_to_uop(ret), arg=())).run
     super().__init__(captured, header["input_names"], buffers)
 
     if not verify or not (check := header.get("check")):
