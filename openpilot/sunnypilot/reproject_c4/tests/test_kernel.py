@@ -4,9 +4,13 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import sys
+import unittest
+
 import numpy as np
 from tinygrad import Tensor
 
+from openpilot.common.hardware import PC
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.reproject_c4.geometry import AR_OX_NARROW, C4_CAM, FEATHER_PX, OS_NARROW, UV_FILL, calib_from_rotvec, nv12_index, sample_grid
 from openpilot.sunnypilot.reproject_c4.kernel import Reprojector
@@ -72,6 +76,7 @@ def pixel(idx):
   return np.stack([np.where(chroma, i % SRC_STRIDE // 2, i % SRC_STRIDE), i // SRC_STRIDE], -1)
 
 
+@unittest.skipIf(not PC or sys.platform == 'darwin', "the build's programs are for the GPU here, not the CPU")
 class TestKernel(OpenpilotTestCase):
   def assert_nearly_equal(self, got, expected, where, max_off):
     off = (got != expected) & where
