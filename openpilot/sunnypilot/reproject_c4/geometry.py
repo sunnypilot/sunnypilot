@@ -22,6 +22,12 @@ OS_NARROW = {"f": 1156.5, "cx": 672.0, "cy": 380.0, "k1": -0.030}
 # fleet median 3X wide: per-unit rotations are measured against this lens, so only use them together
 AR_OX_WIDE_POP = {"f": 597.732, "cx": 963.936, "cy": 603.959, "k": (-0.011968, 0.024043, -0.0091132), "tc": 1.51354}
 
+# a real comma 4 wide fades out at ~91-95 deg off axis: rays further off the 3X wide's axis are left empty
+WIDE_MIN_Z = np.cos(np.radians(92.0))
+
+def calib_from_rotvec(rotvec):
+  return {"wide": AR_OX_WIDE_POP, "narrow": AR_OX_NARROW, "rotvec": tuple(float(v) for v in rotvec)}
+
 def _fisheye_radius(theta, lens):
   k1, k2, k3 = lens["k"]
   tc = lens["tc"]
@@ -80,3 +86,37 @@ def pinhole_pixels_from_rays(rays, lens):
 def rot_from_rotvec(rotvec):
   angle = np.linalg.norm(rotvec)
   return axis_angle_to_rot(np.asarray(rotvec) / (angle or 1), angle)  # same as Rodrigues' formula within 1e-16
+
+def sample_points(out_cam, px, scale, calib):
+  # 3X px times scale (0.5 for the chroma planes), (-1, -1) where the 3X lens can't see; off-frame px are left for nv12_index
+  if out_cam == "wide":
+    rays = fisheye_rays_from_pixels(px, OS_WIDE)
+  elif out_cam == "narrow":
+    rays = pinhole_rays_from_pixels(px, OS_NARROW)
+  else:
+    raise ValueError(f"out_cam must be 'wide' or 'narrow', not {out_cam!r}")
+  # both comma 4 outputs are in the 3X narrow's axes: the unit's rotation turns their rays into the 3X wide's
+  rays_in_wide = rays @ rot_from_rotvec(calib["rotvec"]).T
+  wide_xy = fisheye_pixels_from_rays(rays_in_wide, calib["wide"]) * scale
+  wide_xy[rays_in_wide[..., 2] < WIDE_MIN_Z] = -1
+  # past the 3X narrow's fold (~44 deg) rays land on other rays' pixels
+  narrow_xy = pinhole_pixels_from_rays(rays, calib["narrow"]) * scale
+  z = rays[..., 2]
+  narrow_xy[(z <= 0) | (z**2 + 3 * calib["narrow"]["k1"] * (rays[..., 0]**2 + rays[..., 1]**2) <= 0)] = -1
+  return wide_xy, narrow_xy
+
+def sample_grid(out_cam, w, h, scale, calib):
+  xs, ys = np.meshgrid((np.arange(w) + 0.5) / scale, (np.arange(h) + 0.5) / scale)
+  return sample_points(out_cam, np.stack([xs, ys], -1), scale, calib)
+
+def nv12_index(xy, src_w, src_h, stride, uv_offset, chroma):
+  # offsets of the nearest pixels (the U byte for chroma) and whether each is in frame: invalid ones are clamped in, so callers gather then mask
+  xy = np.clip(np.nan_to_num(xy, nan=-1.0), -1e6, 1e6)  # rays near 90 deg off a pinhole's axis land enormously far out
+  x = np.round(xy[..., 0] - 0.5).astype(np.int64)  # pixel i's center is at i + 0.5
+  y = np.round(xy[..., 1] - 0.5).astype(np.int64)
+  w, h = (src_w // 2, src_h // 2) if chroma else (src_w, src_h)
+  valid = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+  x = np.clip(x, 0, w - 1)
+  y = np.clip(y, 0, h - 1)
+  idx = (uv_offset + y * stride + 2 * x) if chroma else (y * stride + x)
+  return idx, valid
