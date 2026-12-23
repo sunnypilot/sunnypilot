@@ -12,3 +12,4 @@
 
 selfdrive/car/tests/test_models_segs.txt filter=lfs diff=lfs merge=lfs -text
 system/hardware/tici/updater filter=lfs diff=lfs merge=lfs -text
+system/hardware/tici/updater.bin filter=lfs diff=lfs merge=lfs -text

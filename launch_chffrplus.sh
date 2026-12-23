@@ -24,7 +24,13 @@ function agnos_init {
     if $AGNOS_PY --verify $MANIFEST; then
       sudo reboot
     fi
-    $DIR/system/hardware/tici/updater $AGNOS_PY $MANIFEST
+    UPDATER="$DIR/system/hardware/tici/updater"
+    # The old updater needs the device's raylib, which changed in AGNOS 20.4.
+    # updater.bin bundles its own; it picks its app by filename, so only "updater" or "updater.bin" runs.
+    if [ "$(printf '%s\n' 20.4 "$(< /VERSION)" | sort -V | head -n1)" = "20.4" ]; then
+      UPDATER="$UPDATER.bin"
+    fi
+    "$UPDATER" $AGNOS_PY $MANIFEST
   fi
 }
 
