@@ -121,6 +121,7 @@ class TestGeometry(OpenpilotTestCase):
     xs, ys = np.meshgrid(np.arange(1, 1344, 2), np.arange(1, 760, 2))
     for cam in ("wide", "narrow"):
       with self.subTest(cam):
+        np.testing.assert_array_equal(sample_grid(cam, 2, 1, 1.0, calib), sample_points(cam, [[[0.5, 0.5], [1.5, 0.5]]], 1.0, calib))
         for half, full in zip(sample_grid(cam, 672, 380, 0.5, calib), sample_points(cam, np.stack([xs, ys], -1), 1.0, calib), strict=True):
           seen = full[..., 0] != -1
           np.testing.assert_array_equal(half[..., 0] != -1, seen)
@@ -129,7 +130,9 @@ class TestGeometry(OpenpilotTestCase):
   def test_wide_edge(self):
     theta, azimuth = np.radians([91, 93]), np.radians(25)
     rays = np.stack([np.sin(theta) * np.cos(azimuth), np.sin(theta) * np.sin(azimuth), np.cos(theta)], -1)
-    wide_xy, narrow_xy = sample_points("wide", fisheye_pixels_from_rays(rays, OS_WIDE), 1.0, calib_from_rotvec([0, 0, 0]))
+    rotvec = [0.05, -0.05, 0]
+    in_narrow = rays @ rot_from_rotvec(rotvec)
+    wide_xy, narrow_xy = sample_points("wide", fisheye_pixels_from_rays(in_narrow, OS_WIDE), 1.0, calib_from_rotvec(rotvec))
     _, in_frame = nv12_index(fisheye_pixels_from_rays(rays, AR_OX_WIDE_POP), 1928, 1208, AR_OX_STRIDE, AR_OX_STRIDE * AR_OX_Y_HEIGHT, False)
     self.assertTrue(in_frame.all())
     self.assertTrue((wide_xy[0] != -1).all())
@@ -148,7 +151,7 @@ class TestGeometry(OpenpilotTestCase):
     outside = np.array([[-0.1, 1], [6.1, 1], [1, 4.1], [-1, -1], [3e18, 1], [1e30, 1], [np.nan, 1], [np.inf, 1], [1, -np.inf]])
     idx, valid = nv12_index(outside, 6, 4, stride, uv_offset, False)
     self.assertFalse(valid.any())
-    self.assertTrue(((idx >= 0) & (idx < uv_offset)).all())
+    self.assertTrue(((idx >= 0) & (idx < uv_offset) & (idx % stride < 6)).all())
     idx, valid = nv12_index(np.array([[3.1, 0.5], [0.5, 2.1]]), 6, 4, stride, uv_offset, True)
     self.assertFalse(valid.any())
     self.assertTrue(((idx >= uv_offset) & (idx < uv_offset + 2 * stride)).all())

@@ -99,9 +99,10 @@ def sample_points(out_cam, px, scale, calib):
   rays_in_wide = rays @ rot_from_rotvec(calib["rotvec"]).T
   wide_xy = fisheye_pixels_from_rays(rays_in_wide, calib["wide"]) * scale
   wide_xy[rays_in_wide[..., 2] < WIDE_MIN_Z] = -1
-  # only meaningful for the narrow output: the wide output's outer rays pass the 3X narrow's fold and land on other rays' pixels
+  # past the 3X narrow's fold (~44 deg) rays land on other rays' pixels
   narrow_xy = pinhole_pixels_from_rays(rays, calib["narrow"]) * scale
-  narrow_xy[rays[..., 2] <= 0] = -1
+  z = rays[..., 2]
+  narrow_xy[(z <= 0) | (z**2 + 3 * calib["narrow"]["k1"] * (rays[..., 0]**2 + rays[..., 1]**2) <= 0)] = -1
   return wide_xy, narrow_xy
 
 def sample_grid(out_cam, w, h, scale, calib):
