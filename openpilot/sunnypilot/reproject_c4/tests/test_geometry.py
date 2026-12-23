@@ -139,6 +139,12 @@ class TestGeometry(OpenpilotTestCase):
     np.testing.assert_array_equal(wide_xy[1], -1)
     np.testing.assert_array_equal(narrow_xy, -1)
 
+  def test_narrow_fold(self):
+    theta = np.radians([43, 45, 150])
+    rays = np.stack([np.sin(theta), np.zeros(3), np.cos(theta)], -1)
+    _, narrow_xy = sample_points("wide", fisheye_pixels_from_rays(rays, OS_WIDE), 1.0, calib_from_rotvec([0, 0, 0]))
+    np.testing.assert_array_equal((narrow_xy != -1).all(-1), [True, False, False])
+
   def test_nv12_index(self):
     stride, uv_offset = 8, 8 * 4
     idx, valid = nv12_index(np.array([[0.5, 0.5], [5.9, 3.1], [2.2, 1.7]]), 6, 4, stride, uv_offset, False)
@@ -154,4 +160,4 @@ class TestGeometry(OpenpilotTestCase):
     self.assertTrue(((idx >= 0) & (idx < uv_offset) & (idx % stride < 6)).all())
     idx, valid = nv12_index(np.array([[3.1, 0.5], [0.5, 2.1]]), 6, 4, stride, uv_offset, True)
     self.assertFalse(valid.any())
-    self.assertTrue(((idx >= uv_offset) & (idx < uv_offset + 2 * stride)).all())
+    self.assertTrue(((idx >= uv_offset) & (idx < uv_offset + 2 * stride) & (idx % stride < 6)).all())
