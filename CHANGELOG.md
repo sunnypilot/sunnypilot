@@ -1,3 +1,8 @@
+sunnypilot Version 2026.002.005 (2026-12-23)
+========================
+* What's Changed
+  * hardware: fix install stuck on comma logo on AGNOS 20.4 and newer by @sunnyhaibin
+
 sunnypilot Version 2026.002.004 (2026-11-29)
 ========================
 * What's Changed
