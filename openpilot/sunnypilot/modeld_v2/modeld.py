@@ -149,6 +149,13 @@ class ModelState(ModelStateBase):
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
 
+  def clear_turn_desire(self) -> None:
+    for name, queue in self.adapter.input_queues.items():
+      if 'desire' in name and queue.shape[-1] == self.constants.DESIRE_LEN:
+        # written through the host mapping: a tensor op here compiles a kernel mid-drive, ~0.5 s on the first turn
+        history = np.frombuffer(queue.uop.buffer.as_memoryview(allow_zero_copy=True), dtype=queue.dtype.fmt).reshape(queue.shape)
+        history[..., [log.Desire.turnLeft, log.Desire.turnRight]] = 0
+
   @property
   def mlsim(self) -> bool:
     return bool(self.generation is not None and self.generation >= 11)
@@ -382,6 +389,7 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  turn_clear_pending = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -518,7 +526,14 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
+      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
+      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
+        turn_clear_pending = False
+        for turn_model in filter(None, (model, small_model)):
+          turn_model.clear_turn_desire()
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
