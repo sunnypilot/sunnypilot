@@ -5,6 +5,7 @@ import sys
 
 import numpy as np
 
+from openpilot.sunnypilot.modeld_v2.beam_table import install_beam_table
 from openpilot.sunnypilot.modeld_v2.helpers import PlainJit, write_bundle
 from openpilot.sunnypilot.modeld_v2.plain_artifact_compiler import capture_frame, record_kernel_linear, serialize_jit
 
@@ -29,6 +30,9 @@ if __name__ == "__main__":
   parser.add_argument('--device-input', action='append', default=[])
   parser.add_argument('--benchmark-runs', type=int, default=20)
   args = parser.parse_args()
+
+  if 'QCOM' in os.environ.get('DEV', '') and os.environ.get('BEAM_TABLE', '1') != '0':
+    install_beam_table()
 
   runner, (properties, output_shapes) = OnnxRunner(args.onnx), onnx_metadata(args.onnx)
   device_inputs = runner.graph_inputs.keys() if '*' in args.device_input else args.device_input

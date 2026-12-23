@@ -25,6 +25,7 @@ from typing import Any
 
 MAGIC = b"SPTGPLN1"
 ALIGNMENT = 256
+REALIZED_UOPS_LIMIT = 256
 METADATA_TYPES = ("slice", "tuple", "list", "dict", "set", "frozenset", "complex")
 RUNTIME_ENVIRONMENT = ("GMMU", "AMD_AQL", "AMD_DISABLE_SDMA", "GRAPH_ONE_KERNEL")
 MAP_NORESERVE = 0x4000  # not in python 3.12's mmap; without it the kernel charges a private writable map up front and, with no swap, refuses a big model
@@ -294,7 +295,11 @@ class _Jit:
     # same names, no variables: the binding is the tensors' own uops, without _prepare_jit_inputs' graph rewrites
     if not args and self.__dict__.get("_names") == sorted(kwargs):
       tensors = _input_tensors(kwargs)
-      if all(t.uop.is_realized for t in tensors):
+      realized = self.__dict__.setdefault("_realized_uops", set())
+      if len(realized) > REALIZED_UOPS_LIMIT:
+        realized.clear()
+      if all(t.uop in realized for t in tensors) or all(t.uop.is_realized for t in tensors):
+        realized.update(t.uop for t in tensors)
         return self.captured([t.uop.src[0] if t.uop.op is Ops.UNSHARD else t.uop for t in tensors], {})
     input_uops, var_vals, names, _ = jit._prepare_jit_inputs(args, kwargs)
     if names != self.input_names:
