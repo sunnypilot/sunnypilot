@@ -18,7 +18,8 @@ import tempfile
 from typing import Any
 import numpy as np
 
-from openpilot.sunnypilot.modeld_v2.helpers import ALIGNMENT, Blob, PlainJit, flatten, patch_fetch_fw, write_bundle
+from openpilot.sunnypilot.modeld_v2.helpers import (ALIGNMENT, Blob, PlainJit, captured_parts, flatten, patch_fetch_fw, replace_captured_linear,
+                                                    write_bundle)
 from openpilot.sunnypilot.modeld_v2.plain_artifact_compiler import capture_frame
 
 
@@ -140,18 +141,18 @@ def _elf(image: bytes, rodata: int, entry: int) -> bytes:
   return b"\x7fELF\x02\x01\x01" + bytes(9) + header + data + b"".join(headers)
 
 
-def lower_and_compile(linear):
+def retarget(jit) -> None:
   for module in ("tinygrad.codegen.compile", "tinygrad.engine.realize"):  # moved to codegen in newer tinygrad
     try:
       compile_fn = importlib.import_module(module).lower_and_compile
     except (ImportError, AttributeError):
       continue
-    return compile_fn(linear)
+    return replace_captured_linear(jit, compile_fn(captured_parts(jit)[0]))
   raise ImportError("tinygrad has no lower_and_compile")
 
 
 def submit_kernels(jit) -> tuple:
-  info = jit.captured._linear.src[0].without_after.arg
+  info = captured_parts(jit)[0].src[0].without_after.arg
   return (info.hcq if hasattr(info, "hcq") else info.aux).kernels
 
 
@@ -162,9 +163,10 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
   from tinygrad.engine.jit import _prepare_jit_inputs
   from tinygrad.helpers import unwrap
   from tinygrad.uop.ops import Ops
-  submit = jit.captured._linear.src[0].without_after
-  kernels, topo = submit_kernels(jit), list(jit.captured._linear.toposort(enter_calls=True))
-  externs = dict(enumerate(getattr(jit.captured, "_externs", ()), len(_prepare_jit_inputs((), kwargs)[0])))
+  linear, held, names = captured_parts(jit)
+  submit = linear.src[0].without_after
+  kernels, topo = submit_kernels(jit), list(linear.toposort(enter_calls=True))
+  externs = dict(enumerate(held, len(_prepare_jit_inputs((), kwargs)[0])))
   buffer = lambda b: _buffer(externs.get(b.arg.slot, b) if b.op.name == "EXTERN" else b)  # noqa: E731
   allocs = {str(name): u for u in topo if u.op is Ops.ALLOC and (name := getattr(u, "tag", None) or u.arg.name) is not None}
   (commands, patched), kernargs = _patched(allocs["cmdbuf_compute_0"], topo), allocs["kernargs_compute_0"]
@@ -222,7 +224,6 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
     written |= {args[i]["buffer"] for i in outs if "buffer" in args[i]}
 
   assert all(buffer(b) is not None for b, i in buffers.items() if i in needs_init), "a kernel reads a scratch before any kernel writes it"
-  names = list(jit.captured.expected_names)
   inputs = [{"slot": slot, "name": names[slot] if slot < len(names) else None, "dtype": repr(u.dtype), "numel": int(u.max_numel()), "device": u.device}
             for slot, u in enumerate(_prepare_jit_inputs((), kwargs)[0])]
   header = {"input_names": names, "calls": calls, "returns": {"kind": "NoneType", "tensors": []}, "inputs": inputs,
@@ -245,7 +246,7 @@ def main():
   from examples.openpilot.helpers import allocate_inputs, load_pickle
   from tinygrad import Device, Tensor
   artifact = load_pickle(args.pkl, out_of_band=True)
-  artifact["run"].captured._linear = lower_and_compile(artifact["run"].captured._linear)
+  retarget(artifact["run"])
   rng = np.random.default_rng(7)
 
   def initialize(arrays: dict):
