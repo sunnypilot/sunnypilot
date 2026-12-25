@@ -6,10 +6,11 @@ See the LICENSE.md file in the root directory for more details.
 """
 
 import time
+from typing import cast
 
 from openpilot.common.parameterized import parameterized
 
-from openpilot.cereal import custom
+from openpilot.cereal import custom, messaging
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.rivian.values import CAR as RIVIAN
 from opendbc.car.structs import car
@@ -17,7 +18,7 @@ from opendbc.car.tesla.values import CAR as TESLA
 from opendbc.car.toyota.values import CAR as TOYOTA
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
-from openpilot.common.realtime import DT_MDL
+from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfaces
@@ -91,6 +92,235 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     self.sla.v_cruise_cluster = initialize_v_cruise
     self.sla.v_cruise_cluster_prev = initialize_v_cruise
     self.sla.prev_v_cruise_cluster_conv = round(initialize_v_cruise * self.speed_conv)
+
+  def test_held_limit_interrupts_confirmation_of_higher_zone(self):
+    low, high = SPEED_LIMITS['city'], SPEED_LIMITS['highway']
+    self.sla._speed_limit = low
+    assert self.sla.confirmed_limit(low, current=True) == low
+    self.sla._speed_limit = high
+    assert self.sla.confirmed_limit(high, current=True) == low
+    self.sla.frame += int(1 / DT_MDL)
+    assert self.sla.confirmed_limit(high, current=False) == low
+    assert self.sla.confirmed_limit(high, current=True) == low
+    self.sla.frame += int(1 / DT_MDL) - 1
+    assert self.sla.confirmed_limit(high, current=True) == low
+    self.sla.frame += 1
+    assert self.sla.confirmed_limit(high, current=True) == high
+    self.sla._speed_limit = low
+    assert self.sla.confirmed_limit(low, current=True) == low
+
+  def test_pending_raise_on_driver_bump(self):
+    self.sla.pcm_op_long = True
+    def step(limit, cruise):
+      self.sla.update(True, False, 10., 0., cruise, limit, limit + 1, True, 0., self.events_sp)
+      return self.sla._accepted
+
+    assert step(10., 20.) == 11.
+    assert step(15., 20.) == 11.
+    assert step(15., 21.) == 16.
+    assert step(17., 21.) == 16.
+    self.sla.update_buttons(1 << ButtonType.accelCruise)
+    assert step(17., 21.) == 18.
+    assert step(19., 21.) == step(19., 21.) == 18.
+
+  def test_pcm_reader_cap_banner(self):
+    from types import SimpleNamespace as Obj
+    from openpilot.sunnypilot.selfdrive.selfdrived.events import speed_limit_pre_active_alert
+    cp = Obj(openpilotLongitudinalControl=True, pcmCruise=True)
+    resolver = Obj(speedLimitValid=True, speedLimitFinalLast=40 * CV.MPH_TO_MS)
+    plan = Obj(speedLimit=Obj(resolver=resolver, assist=Obj(vTarget=20 * CV.MPH_TO_MS, manualCap=0., confirmSpeed=70)))
+    sm = cast(messaging.SubMaster, {'longitudinalPlanSP': plan})
+
+    def banner(mph):
+      cs = Obj(vCruiseCluster=mph * CV.MPH_TO_KPH)
+      return speed_limit_pre_active_alert(cp, cs, sm, False, 0, None).alert_text_1
+
+    prompt = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=45 * CV.MPH_TO_KPH), sm, False, 0, None)
+    assert prompt.duration == int(.1 / DT_CTRL)
+    assert banner(45) == 'SLA: 20 mph · set cruise to 70 mph to confirm'
+    plan.speedLimit.assist.vTarget = 40 * CV.MPH_TO_MS
+    assert banner(45).startswith('SLA: 40 mph')
+    assert not banner(40) and not banner(35)
+    resolver.speedLimitValid = False
+    assert not banner(45)
+    plan.speedLimit.assist.manualCap = 77 * CV.MPH_TO_MS
+    assert banner(77) == 'Manual cap 77 mph · until next limit change'
+    alert = speed_limit_pre_active_alert(cp, Obj(vCruiseCluster=124.), sm, True, 0, None)
+    assert alert.alert_text_1 == 'Manual cap 124 km/h · until next limit change'
+    assert alert.duration == int(1.5 / DT_CTRL)
+
+  def _pcm_step(self, mph, gas=False, buttons=None):
+    a = self.sla
+    m = CV.MPH_TO_MS
+    self.events_sp.clear()
+    a.update(True, gas, 15., 0., mph*m, 38*m, 38*m, True, 0., self.events_sp, buttons, 12 if buttons else 1)
+    return round(a.limit_release(a.output_v_target, mph*m) / m)
+
+  def _engage_pcm(self, mph, ford=False):
+    self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
+    self.params.put("IsMetric", False, block=True)
+    self.sla.pcm_op_long = True
+    self.sla._ford = ford
+    for _ in range(int(5 / DT_MDL)):
+      self._pcm_step(mph)
+
+  def test_ford_timeout_set_plus(self):
+    self._engage_pcm(49, ford=True)
+    a = self.sla
+    assert a.state == SpeedLimitAssistState.preActive
+    for _ in range(int(15 / DT_MDL)):
+      assert self._pcm_step(49) == 38
+    assert a.state == SpeedLimitAssistState.inactive and a.reported_state == SpeedLimitAssistState.pending
+    b = custom.CarStateSP.new_message(fordSetPress=10, fordSetStep=11, fordSetSpeed=55*CV.MPH_TO_MS, fordSetUp=True)
+    assert self._pcm_step(55, buttons=b) == 38
+    assert self._pcm_step(55, buttons=b) == 55
+    assert self._pcm_step(55) == 55 and a.is_active
+    assert self._pcm_step(55, gas=True) == 38 and a._manual_cap is None
+    assert self._pcm_step(55) == 38 and not self.events_sp.names
+
+  def test_confirmed_gas_tap(self):
+    self._engage_pcm(70)
+    for gas in (True, False, False):
+      assert self._pcm_step(70, gas) == 38
+      assert self.sla.is_active and not self.events_sp.names
+
+  def test_unconfirmed_gas_tap(self):
+    self._engage_pcm(49)
+    timer = self.sla.pre_active_timer
+    for gas in (True, False):
+      assert self._pcm_step(49, gas) == 38
+      assert self.sla.state == SpeedLimitAssistState.preActive
+    assert self.sla.pre_active_timer == timer - 2
+    for _ in range(timer):
+      self._pcm_step(49)
+    for gas in (True, False):
+      self._pcm_step(49, gas)
+      assert self.sla.output_v_target == V_CRUISE_UNSET
+      assert self.sla.state == SpeedLimitAssistState.inactive and not self.events_sp.names
+
+  def test_non_ford_pcm_timeout_releases_cap(self):
+    self._engage_pcm(49, ford=False)
+    a = self.sla
+    assert a.state == SpeedLimitAssistState.preActive
+    for _ in range(a.pre_active_timer - 1):
+      assert self._pcm_step(49) == 38
+    for _ in range(int(2 / DT_MDL)):
+      self._pcm_step(49)
+      assert a.output_v_target == V_CRUISE_UNSET
+      assert a.state == a.reported_state == SpeedLimitAssistState.inactive
+      assert not a.is_enabled and a._prompt_cap is None
+
+  def test_release_only_when_binding(self):
+    self._engage_pcm(30)
+    assert self._pcm_step(35) == 35
+    assert self._pcm_step(49) == 38
+    assert self.sla.limit_release(20., 22.) == 38 * CV.MPH_TO_MS + DT_MDL
+
+  def test_same_zone_offset(self):
+    a = self.sla
+    a._speed_limit = low = 40 * CV.MPH_TO_MS
+    high = 45 * CV.MPH_TO_MS
+    assert a.confirmed_limit(low, True) == low
+    assert a.confirmed_limit(high, False) == low
+    assert a.confirmed_limit(high, True) == high
+
+  def test_ford_manual(self):
+    a = self.sla
+    a.pcm_op_long = a._ford = a.enabled = True
+    self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
+    m = CV.MPH_TO_MS
+    b = custom.CarStateSP.new_message(fordSetPress=10, fordSetStep=11, fordSetSpeed=77*m, fordSetUp=True)
+
+    def step(zone=70, dash=77, buttons=None, enabled=True):
+      a.update(enabled, False, 25., 0., dash*m, zone*m, (zone+3)*m, True, 0., self.events_sp, buttons, 12 if buttons else 1)
+      return round(a.output_v_target / m)
+
+    for _ in range(300):
+      step(dash=76)
+    assert step(dash=76) == 73
+    assert step(buttons=b) == 73
+    assert step(buttons=b) == 77 and a.is_active
+    assert a.limit_release(55*m, 77*m) == 55*m
+    assert step() == 77
+    assert step(55) == 58 and a._manual_cap is None
+    for _ in range(20):
+      assert step() == 58
+    assert step() == 73
+    assert step(55) == 58
+    b.fordSetStep, b.fordSetPress = 12, 11
+    assert step(buttons=b) == 58
+    assert step(buttons=b) == 77 and a._accepted == 73*m
+    step(enabled=False)
+    assert a._manual_cap is None
+
+  def _ford_steps(self, speeds, lower=False, held=False):
+    a = self.sla
+    a.pcm_op_long = a._ford = a.enabled = True
+    self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
+    m = CV.MPH_TO_MS
+    zone = 25
+    now = 0
+
+    def frame(speed, press=0, current=True):
+      nonlocal now
+      now += 50_000_000
+      b = custom.CarStateSP.new_message()
+      if press:
+        b.fordSetPress, b.fordSetStep = press, now - 1
+        b.fordSetSpeed, b.fordSetUp = speed*m, True
+      self.events_sp.clear()
+      a.update(True, False, 10., 0., speed*m, zone*m if current else 0., zone*m, True, 0., self.events_sp, b, now)
+
+    frame(speeds[0] - 1)
+    start = now + 1
+    for i, mph in enumerate(speeds):
+      if lower and mph == 35:
+        zone = 20
+        frame(30)
+        assert a._manual_cap is None
+        assert a.output_v_target <= zone*m
+        a.state = SpeedLimitAssistState.preActive
+        a.pre_active_timer = 20
+        for _ in range(2):
+          frame(30)
+          assert a.state == SpeedLimitAssistState.preActive and self.events_sp.names
+      current = not (held and i)
+      frame(mph, start if lower else now + 1, current)
+      assert a._manual_cap != mph*m
+      frame(mph, current=current)  # cluster stable, step no longer published
+      assert a._manual_cap == mph*m and a.is_active and self.events_sp.names
+      frame(mph, current=current)
+      assert not self.events_sp.names
+
+  def test_ford_held_plus_after_lower_limit(self):
+    self._ford_steps([21, 25, 30, 35, 40, 45], lower=True)
+
+  def test_ford_plus_last_valid_limit(self):
+    self._ford_steps([30, 31, 32], held=True)
+
+  def test_ford_plus_single_sample(self):
+    self._ford_steps([21, 22])
+
+  def test_missing_ford_messages(self):
+    from types import SimpleNamespace
+    from openpilot.selfdrive.car.ford_set import FordSet
+    parser = SimpleNamespace(bus=0, vl={}, ts_nanos={})
+    assert FordSet().update(parser, 100, 25., True) == (0, 0, 0.)
+
+  def test_ford_press(self):
+    from types import SimpleNamespace
+    from openpilot.selfdrive.car.ford_set import FordSet, ENGINE, STEER, UP, DOWN
+    for status, gas, resume, ok in [(3, 0, 0, False), (5, 1, 0, False), (4, 0, 1, False), (4, 0, 0, True)]:
+      g = FordSet()
+      b = {UP: 0, DOWN: 0, 'CcAsllButtnResPress': resume, 'CcAslButtnCnclPress': 0, 'CcButtnOnOffPress': 0}
+      e = {'CcStat_D_Actl': status, 'CcOvrrdActv_B_Actl': gas}
+      p = SimpleNamespace(bus=0, vl={ENGINE: e, STEER: b}, ts_nanos={STEER: {UP: 1}, ENGINE: {'CcOvrrdActv_B_Actl': 2}})
+      g.update(p, 2, 20, True)
+      b[UP] = 1
+      g.update(p, 3, 20, True)
+      e.update(CcStat_D_Actl=4, CcOvrrdActv_B_Actl=0)
+      b['CcAsllButtnResPress'] = 0
+      assert bool(g.update(p, 4, 21, True)[1]) == ok
 
   def test_initial_state(self):
     assert self.sla.state == SpeedLimitAssistState.disabled

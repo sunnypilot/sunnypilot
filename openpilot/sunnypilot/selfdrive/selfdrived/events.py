@@ -10,7 +10,6 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, \
   NoEntryAlert, ImmediateDisableAlert, EngagementAlert, AlertCallbackType, wrong_car_mode_alert
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.common.hardware import HARDWARE
 
 AlertSize = log.SelfdriveState.AlertSize
@@ -50,13 +49,16 @@ def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messag
   alert_size = AlertSize.small
 
   if CP.openpilotLongitudinalControl and CP.pcmCruise:
-    # PCM long
-    cst_low, cst_high = PCM_LONG_REQUIRED_MAX_SET_SPEED[metric]
-    pcm_long_required_max = cst_low if speed_limit_final_last_conv < CONFIRM_SPEED_THRESHOLD[metric] else cst_high
-    pcm_long_required_max_set_speed_conv = round(pcm_long_required_max * speed_conv)
-    speed_unit = "km/h" if metric else "mph"
-
-    alert_1_str = f"Speed Limit Assist: set to {pcm_long_required_max_set_speed_conv} {speed_unit} to engage"
+    limit = sm['longitudinalPlanSP'].speedLimit
+    assist = limit.assist
+    unit = "km/h" if metric else "mph"
+    target = round(assist.vTarget * speed_conv)
+    if assist.manualCap:
+      alert_1_str = f"Manual cap {round(assist.manualCap * speed_conv)} {unit} · until next limit change"
+    elif limit.resolver.speedLimitValid and 0 < target < round(set_speed * CV.KPH_TO_MS * speed_conv):
+      alert_1_str = f"SLA: {target} {unit} · set cruise to {assist.confirmSpeed} {unit} to confirm"
+    else:
+      return Alert("", "", AlertStatus.normal, AlertSize.none, Priority.LOW, VisualAlert.none, AudibleAlert.none, 0.)
   else:
     if IS_MICI:
       if set_speed_conv < speed_limit_final_last_conv:
@@ -70,7 +72,7 @@ def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messag
     alert_1_str,
     "",
     AlertStatus.normal, alert_size,
-    Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .1)
+    Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.5 if CP.openpilotLongitudinalControl and CP.pcmCruise and assist.manualCap else .1)
 
 
 class EventsSP(EventsBase):
