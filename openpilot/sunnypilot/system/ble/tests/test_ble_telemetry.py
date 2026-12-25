@@ -1,0 +1,112 @@
+"""
+Copyright (c) 2021-, sunnypilot, and a number of other contributors.
+
+This file is part of sunnypilot and is licensed under the MIT License.
+See the LICENSE.md file in the root directory for more details.
+"""
+import json
+from types import SimpleNamespace
+
+from openpilot.cereal import custom, log
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
+from openpilot.sunnypilot.system.ble.telemetry import TelemetryHub
+from openpilot.sunnypilot.system.ble.trip_tracker import MAX_SEGMENTS, TripTracker
+
+OP = log.SelfdriveState.OpenpilotState
+MADS = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
+
+
+class TestTelemetry(OpenpilotTestCase):
+  def test_engagement_status(self):
+    cases = [
+      (OP.enabled, True, True, True, MADS.enabled, False, "engaged"),
+      (OP.disabled, False, True, True, MADS.enabled, False, "lat_only"),
+      (OP.enabled, True, True, False, MADS.disabled, False, "long_only"),
+      (OP.disabled, False, True, False, MADS.disabled, False, "disengaged"),
+      (OP.preEnabled, False, True, True, MADS.enabled, False, "override"),
+      (OP.disabled, False, True, True, MADS.paused, False, "override"),
+      (OP.overriding, True, False, False, MADS.disabled, False, "override"),
+      (OP.overriding, True, True, True, MADS.enabled, True, "override"),
+      (OP.overriding, True, True, True, MADS.enabled, False, "engaged"),
+    ]
+    for state, enabled, available, mads_enabled, mads_state, override_long, expected in cases:
+      ss = log.SelfdriveState.new_message(state=state, enabled=enabled).as_reader()
+      ss_sp = custom.SelfdriveStateSP.new_message(mads={"state": mads_state, "available": available, "enabled": mads_enabled}).as_reader()
+      events = [SimpleNamespace(overrideLongitudinal=override_long)]
+      assert engagement_status(ss, ss_sp, events) == expected
+
+  def test_trip_lifecycle(self):
+    wall = [1_700_000_000.0]
+    metric = [True]
+    tracker = TripTracker(boot_token="boot1", wall=lambda: wall[0], is_metric=lambda: metric[0])
+
+    assert tracker.snapshot() is None
+    assert not tracker.update(0.0, started=False, status="disengaged", v_ego=0.0, a_ego=0.0)
+    assert tracker.snapshot() is None
+
+    # Come onroad
+    assert tracker.update(1.0, started=True, status="engaged", v_ego=10.0, a_ego=0.0)
+    assert not tracker.update(1.5, started=True, status="engaged", v_ego=10.0, a_ego=0.0)
+    # 0.5s * 10 m/s = 5.0m engaged
+    assert tracker.update(2.0, started=True, status="lat_only", v_ego=20.0, a_ego=0.0)
+    # 0.5s * 20 m/s = 10.0m lat_only
+    assert not tracker.update(2.5, started=True, status="lat_only", v_ego=20.0, a_ego=0.0)
+    # 0.5s * 20 m/s = 10.0m lat_only (total 20.0m, 1.0s)
+
+    snap = tracker.snapshot()
+    assert snap is not None
+    assert snap["id"] == "boot1-1"
+    assert snap["state"] == "active"
+    assert snap["status"] == "lat_only"
+    assert snap["metric"] is True
+    assert snap["duration_s"] == 1.5
+    assert snap["distance_m"] == 25.0
+    assert snap["dist"]["engaged"] == 5.0
+    assert snap["dist"]["lat_only"] == 20.0
+    assert snap["time"]["engaged"] == 0.5
+    assert snap["time"]["lat_only"] == 1.0
+    assert len(snap["segments"]) == 2
+
+    # Go offroad
+    wall[0] = 1_700_000_010.0
+    assert tracker.update(3.0, started=False, status="disengaged", v_ego=0.0, a_ego=0.0)
+    ended = tracker.snapshot()
+    assert ended is not None
+    assert ended["state"] == "ended"
+    assert ended["ended_at"] == 1_700_000_010_000
+
+    # Second trip gets incremented seq
+    wall[0] = 1_700_000_020.0
+    assert tracker.update(4.0, started=True, status="long_only", v_ego=5.0, a_ego=0.0)
+    snap2 = tracker.snapshot()
+    assert snap2 is not None
+    assert snap2["id"] == "boot1-2"
+    assert snap2["state"] == "active"
+    assert snap2["distance_m"] == 0.0
+
+  def test_dropped_segments_keep_their_status(self):
+    tracker = TripTracker(boot_token="b1", wall=lambda: 1_700_000_000.0)
+    for i in range(MAX_SEGMENTS * 2):
+      tracker.update(i * 0.5, started=True, status="engaged" if i % 2 else "disengaged", v_ego=10.0, a_ego=0.0)
+    snap = tracker.snapshot()
+    assert snap is not None
+    assert len(snap["segments"]) == MAX_SEGMENTS
+    for status in ("engaged", "disengaged"):
+      assert sum(m for s, m, _ in snap["segments"] if s == status) <= snap["dist"][status]
+
+  def test_hub_rate_limiting_and_ended_trip_dedup(self):
+    hub = TelemetryHub(wall=lambda: 1_700_000_000.0)
+    assert hub.subscribe("/org/bluez/hci0/dev_A", {"trip": {"hz": 5.0}, "unknown": {"hz": 2.0}}) == {"trip": 1.0}
+
+    hub.update_topic("trip", {"id": "t-1", "state": "active", "distance_m": 10.0}, force_push=True)
+    msgs = hub.drain(now=10.0)
+    assert [json.loads(m)["d"]["id"] for _, m in msgs] == ["t-1"]
+
+    hub.update_topic("trip", {"id": "t-1", "state": "active", "distance_m": 15.0})
+    assert hub.drain(now=10.5) == []
+    assert len(hub.drain(now=11.0)) == 1
+
+    hub.update_topic("trip", {"id": "t-1", "state": "ended", "distance_m": 20.0}, force_push=True)
+    assert len(hub.drain(now=11.1)) == 1
+    assert hub.drain(now=15.0) == []
