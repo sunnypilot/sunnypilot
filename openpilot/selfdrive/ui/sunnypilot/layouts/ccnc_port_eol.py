@@ -99,7 +99,7 @@ CCNC_PORT_SUPPORTED: dict[str, tuple[str, set[bytes]]] = {
     b'\xf1\x00CL4_ RDR -----      1.00 1.01 99110-GG000         ',
     b'\xf1\x00CL4_ RDR -----      1.00 1.01 99110-GG100         ',
   }),
-  "HYUNDAI_KONA_EV_2ND_GEN": ("Hyundai Kona Electric 2024-26", {
+  "HYUNDAI_KONA_EV_2ND_GEN": ("Hyundai Kona Electric 2024-27", {
     b'\xf1\x00SX2EMFC  AT EUR RHD 1.00 1.01 99211-BF101 250117',
     b'\xf1\x00SX2EMFC  AT EUR RHD 1.00 1.02 99211-BF200 260114',
     b'\xf1\x00SX2EMFC  AT KOR LHD 1.00 1.00 99211-BF000 230410',
