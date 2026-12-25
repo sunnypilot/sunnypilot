@@ -19,10 +19,10 @@ TESTED_BRANCHES = RELEASE_BRANCHES + ['devel-staging', 'nightly-dev'] + RELEASE_
 CHESTNUT_BRANCHES = {
   "staging": "staging-chestnut",
   "dev": "dev-chestnut",
-  "release-mici": "release-chestnut",
-  "release-tizi": "release-chestnut",
-  "release-mici-staging": "release-chestnut-staging",
-  "release-tizi-staging": "release-chestnut-staging",
+  "release-mici": "staging-chestnut",
+  "release-tizi": "staging-chestnut",
+  "release-mici-staging": "staging-chestnut",
+  "release-tizi-staging": "staging-chestnut",
 }
 
 SP_BRANCH_MIGRATIONS = {
@@ -41,7 +41,7 @@ SP_BRANCH_MIGRATIONS = {
 
 BUILD_METADATA_FILENAME = "build.json"
 
-training_version: str = "0.2.0"
+training_version: str = "2"
 terms_version: str = "2"
 terms_version_sp: str = "1.0"
 sunnylink_consent_version: str = "1.0"

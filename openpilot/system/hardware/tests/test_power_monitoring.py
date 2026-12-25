@@ -198,7 +198,7 @@ class TestPowerMonitoring(OpenpilotTestCase):
 
   @parameterized.expand(
     [
-      # No max time set – fallback to default (30 hours)
+      # No max time set - fallback to default (30 hours)
       (None, 0, False),
       (None, MAX_TIME_OFFROAD_S + 1, True),  # exceeds 30h (1800+ mins)
 

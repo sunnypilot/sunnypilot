@@ -93,7 +93,7 @@ def _ordered_section(section: dict) -> dict:
       out[f] = section[f]
   if "items" in section:
     out["items"] = [_ordered_item(i) for i in section["items"]]
-  if "sub_panels" in section and section["sub_panels"]:
+  if section.get("sub_panels"):
     out["sub_panels"] = [_ordered_sub_panel(sp) for sp in section["sub_panels"]]
   for k, v in section.items():
     if k not in out:
@@ -123,11 +123,11 @@ def _ordered_page(panel: dict) -> dict:
   for f in ("remote_configurable", "description"):
     if f in panel:
       out[f] = panel[f]
-  if "sections" in panel and panel["sections"]:
+  if panel.get("sections"):
     out["sections"] = [_ordered_section(s) for s in panel["sections"]]
-  if "items" in panel and panel["items"]:
+  if panel.get("items"):
     out["items"] = [_ordered_item(i) for i in panel["items"]]
-  if "sub_panels" in panel and panel["sub_panels"]:
+  if panel.get("sub_panels"):
     out["sub_panels"] = [_ordered_sub_panel(sp) for sp in panel["sub_panels"]]
   for k, v in panel.items():
     if k not in out:

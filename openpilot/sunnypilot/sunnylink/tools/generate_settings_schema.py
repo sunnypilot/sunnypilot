@@ -34,7 +34,7 @@ def _load_torque_versions() -> dict:
 
 
 def _build_torque_options(versions: dict) -> list[dict]:
-  options: list[dict] = [{"value": "", "label": "Default"}]
+  options: list[dict] = [{"value": "", "label": "Default (v1.0)"}]
   parsed: list[tuple[float, str]] = []
   for label, info in versions.items():
     try:

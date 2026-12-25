@@ -63,7 +63,7 @@ class LatControlTorqueExtBase:
     self.torque_params = lac_torque.torque_params
 
     self._ff = 0.0
-    self._pid = PIDController(KP, KI)
+    self._pid = PIDController(KP, KI, pos_limit=lac_torque.steer_max, neg_limit=-lac_torque.steer_max, rate=1 / lac_torque.dt)
     self._pid_log = log.ControlsState.LateralTorqueState.new_message()
     self._setpoint = 0.0
     self._measurement = 0.0

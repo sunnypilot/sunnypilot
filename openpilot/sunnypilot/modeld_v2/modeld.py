@@ -12,6 +12,8 @@ import gc
 import os
 os.environ['GMMU'] = '0'
 from tinygrad.device import Device
+from tinygrad.engine.jit import TinyJit
+from tinygrad.tensor import Tensor
 import numpy as np
 import threading
 import time
@@ -76,6 +78,11 @@ def _find_driving_pkl(bundle):
   return None
 
 
+def _clear_turns(queues: list[Tensor]) -> None:
+  for queue in queues:
+    queue[..., log.Desire.turnLeft:log.Desire.turnRight + 1].assign(0).realize()
+
+
 class FrameMeta:
   frame_id: int = 0
   timestamp_sof: int = 0
@@ -106,6 +113,7 @@ class ModelState(ModelStateBase):
     self.MIN_LAT_CONTROL_SPEED = 0.3
     self.PLANPLUS_CONTROL: float = 1.0
     self.chestnut = chestnut
+    self._clear_turns_jit = TinyJit(_clear_turns)
 
     pkl_path = _find_driving_pkl(model_bundle)
     assert pkl_path is not None, f"No driving pkl found for {'chestnut' if chestnut else 'small model'} — all models must be compiled with compile_modeld.py"
@@ -146,8 +154,22 @@ class ModelState(ModelStateBase):
   def warmup(self) -> None:
     dummy_frames, transforms, dummy_inputs = self.adapter.get_dummy_inputs()
     self.run(dummy_frames, transforms, dummy_inputs)
+    if self.chestnut:
+      for _ in range(2):  # TinyJit compiles on its first two calls
+        self.clear_turn_desire()
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
+
+  def clear_turn_desire(self) -> None:
+    queues = [queue for name, queue in self.adapter.input_queues.items() if 'desire' in name and queue.shape[-1] == self.constants.DESIRE_LEN]
+    if self.chestnut:
+      # no host mapping over USB: as_memoryview would return a copy
+      self._clear_turns_jit(queues)
+      return
+    for queue in queues:
+      # written through the host mapping: a tensor op here compiles a kernel mid-drive, ~0.5 s on the first turn
+      history = np.frombuffer(queue.uop.buffer.as_memoryview(allow_zero_copy=True), dtype=queue.dtype.fmt).reshape(queue.shape)
+      history[..., [log.Desire.turnLeft, log.Desire.turnRight]] = 0
 
   @property
   def mlsim(self) -> bool:
@@ -382,6 +404,8 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  turn_clear_pending = False
+  turn_clear_due = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -479,6 +503,11 @@ def main(demo=False):
 
     mt1 = time.perf_counter()
     try:
+      if turn_clear_due:
+        turn_clear_due = False
+        # small model first: it takes over if the chestnut clear raises
+        for turn_model in filter(None, (small_model, model)):
+          turn_model.clear_turn_desire()
       send_chestnut = (chestnut_state is not None and
                        run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
@@ -518,7 +547,13 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
+      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
+      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
+        turn_clear_pending = False
+        turn_clear_due = True
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

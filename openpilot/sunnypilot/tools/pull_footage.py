@@ -50,7 +50,7 @@ def download(job, out_dir):
   if job["type"] == "ssh":
     subprocess.check_call(["scp", f"{job['host']}:{job['src']}", destination])
   else:
-    with requests.get(job["src"], stream=True) as r:
+    with requests.get(job["src"], stream=True, timeout=30) as r:
       r.raise_for_status()
       with open(destination, 'wb') as f:
         shutil.copyfileobj(r.raw, f)

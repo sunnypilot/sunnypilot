@@ -115,15 +115,15 @@ jobs:
           cd ${{ github.workspace }}/openpilot/openpilot
           fetch_lfs() {
             sudo apt-get install -y -qq aria2 > /dev/null # Parallel ranges because gh is flaky
-            LFS_URL=$(git config -f "$(git rev-parse --show-toplevel)/.lfsconfig" lfs.url)
+            LFS_URL=$(git config -f "$(git rev-parse --show-toplevel)/.lfsconfig" lfs.url || true) # comma dropped lfs.url for its bucket (commaai/openpilot#39591)
             for f in "$@"; do
               grep -qs "^version https://git-lfs" "$f" || continue
               OID=$(awk -F'sha256:' '/^oid/{print $2}' "$f"); SIZE=$(awk '/^size/{print $2}' "$f")
               HREF=""
-              for B in sunnypilot/sunnypilot-lfs commaai/openpilot-lfs; do # lfs.py's buckets (commaai/openpilot#39206)
+              for B in commaai/openpilot-lfs sunnypilot/sunnypilot-lfs; do # lfs.py's buckets (commaai/openpilot#39206)
                 if curl -fsSL --retry 3 -r 0-0 -o /dev/null "https://huggingface.co/buckets/$B/resolve/sha256/$OID"; then HREF="https://huggingface.co/buckets/$B/resolve/sha256/$OID"; break; fi
               done
-              [ -n "$HREF" ] || HREF=$(curl -fsSL --retry 3 -X POST -H "Accept: application/vnd.git-lfs+json" -H "Content-Type: application/vnd.git-lfs+json" "$LFS_URL/objects/batch" \
+              [ -n "$HREF" ] || [ -z "$LFS_URL" ] || HREF=$(curl -fsSL --retry 3 -X POST -H "Accept: application/vnd.git-lfs+json" -H "Content-Type: application/vnd.git-lfs+json" "$LFS_URL/objects/batch" \
                 -d "{\"operation\":\"download\",\"transfer\":[\"basic\"],\"objects\":[{\"oid\":\"$OID\",\"size\":$SIZE}]}" | jq -r '.objects[0].actions.download.href // empty')
               if [ -z "$HREF" ]; then # not in openpilot's LFS: comma also publishes models to openpilot_driving_models
                 HF_PATH=$(curl -fsSL --retry 3 "https://huggingface.co/api/models/commaai/openpilot_driving_models/tree/main?recursive=true" | jq -r --arg oid "$OID" 'map(select(.lfs.oid == $oid))[0].path // empty')
