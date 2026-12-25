@@ -35,10 +35,15 @@ on:
         type: boolean
         default: true
       target_hardware:
-        description: 'Hardware target to compile for (qcom or chestnut)'
+        description: 'Hardware target to compile for (qcom, chestnut or nv)'
         required: false
         type: string
         default: 'qcom'
+      big_model:
+        description: 'Build the big model (big_*.onnx) for nv'
+        required: false
+        type: boolean
+        default: false
       hf_repo:
         description: 'Hugging Face dataset repository (e.g. sunnypilot/sunnypilot_models_v1)'
         required: false
@@ -117,6 +122,12 @@ on:
         options:
           - qcom
           - chestnut
+          - nv
+      big_model:
+        description: 'Build the big model (big_*.onnx) for nv'
+        required: false
+        type: boolean
+        default: false
       hf_repo:
         description: 'Hugging Face dataset repository'
         required: false
@@ -129,7 +140,7 @@ on:
         default: 'sunnypilot/sunnypilot-models'
 env:
   RECOMPILED_DIR: recompiled${{ inputs.recompiled_dir }}
-  JSON_FILE: docs/docs/driving_models_${{ inputs.target_hardware == 'chestnut' && 'chestnut_v' || 'v' }}${{ inputs.json_version }}.json
+  JSON_FILE: docs/docs/driving_models_${{ inputs.target_hardware != 'qcom' && format('{0}_', inputs.target_hardware) || '' }}v${{ inputs.json_version }}.json
 
 jobs:
   build_model:
@@ -141,6 +152,7 @@ jobs:
       is_20hz: ${{ inputs.is_20hz }}
       artifact_suffix: ${{ inputs.artifact_suffix }}
       target_hardware: ${{ inputs.target_hardware }}
+      big_model: ${{ inputs.big_model || false }}
     secrets: inherit
 
   publish_model:

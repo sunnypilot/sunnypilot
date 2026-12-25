@@ -21,6 +21,7 @@ from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.hardware.hw import Paths
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -38,7 +39,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
-from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
+from openpilot.sunnypilot.modeld_v2.gpu_state import GpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
@@ -50,9 +51,9 @@ from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
-from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
+from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp, warp_prefix
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
-from openpilot.sunnypilot.models.helpers import get_active_bundle
+from openpilot.sunnypilot.models.helpers import cuda_present, get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
@@ -68,7 +69,6 @@ def _find_driving_pkl(bundle):
     return override
   if bundle is None or not bundle.models:
     return None
-  from openpilot.common.hardware.hw import Paths
   model_root = Paths.model_root()
 
   pkl_name = bundle.models[0].artifact.fileName
@@ -121,11 +121,18 @@ class ModelState(ModelStateBase):
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
-    jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
+    if self.chestnut:
+      self.DEV = 'NV' if Params().get_bool("ChestnutNvidia") else 'AMD'
+    else:
+      self.DEV = 'QCOM' if COMMA_HARDWARE else 'CUDA' if cuda_present() else 'CPU'
+    if self.DEV == 'NV':  # nvidia's gsp firmware downloads on the first boot of the card, /home has no room for it
+      import tinygrad.helpers
+      tinygrad.helpers.cache_dir = os.path.join(Paths.model_root(), "tinygrad")
+    device_map = {'NV': 'CUDA'} if self.DEV == 'CUDA' else None  # nv catalog pkls run on nvidia's own driver as cuda
+    jits = load_model(pkl_path, device_map=device_map, extend=fused_with_warp(cam_w, cam_h, warp_prefix(self.DEV, self.chestnut)))
 
     metadata = jits['metadata']
-    self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
-    self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
+    self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else self.DEV
     self.QUEUE_DEV = self.DEV
     self.adapter = get_model_adapter(jits, cam_w, cam_h, self.DEV, self.QUEUE_DEV, self.WARP_DEV, self.chestnut)
     self.vision_output_slices = self.adapter.vision_output_slices
@@ -209,8 +216,10 @@ class ModelState(ModelStateBase):
       self.numpy_inputs['big_tfm'][:, :] = transforms[self._wide_key].reshape(3, 3)
 
     raw_outputs = self.adapter.run()
-    if self.chestnut and (err := Device[self.DEV].error_state.host.view(fmt='q')[0]):
+    if self.DEV == 'AMD' and (err := Device[self.DEV].error_state.host.view(fmt='q')[0]):
       raise RuntimeError(f"chestnut failed with {err}")
+    if self.DEV == 'NV':
+      Device[self.DEV].on_sleep()  # drains the gsp's event queue: raises on a fault it reported, which tinygrad otherwise checks only once a wait stalls
 
     if after_enqueue is not None:
       after_enqueue()
@@ -290,7 +299,10 @@ def main(demo=False):
   setproctitle(PROCESS_NAME)
 
   CHESTNUT = _find_driving_pkl(get_active_bundle(chestnut=True)) is not None and (chestnut_present() or cable_connected())
-  if CHESTNUT:
+  if CHESTNUT and Params().get_bool("ChestnutNvidia"):
+    from tinygrad.runtime.ops_nv import NVDevice
+    NVDevice.wait_timeout_ms = 3000
+  elif CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
 
@@ -368,7 +380,7 @@ def main(demo=False):
                   "carControl", "controlsState", "lateralDelay"])
 
   publish_state = PublishState()
-  chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
+  chestnut_state = GpuState(pm, model.chestnut) if CHESTNUT else None
 
   # setup filter to track dropped frames
   frame_dropped_filter = FirstOrderFilter(0., 10., 1. / model.constants.MODEL_FREQ)
