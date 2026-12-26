@@ -272,6 +272,34 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
       elif initial_state in ACTIVE_STATES:
         assert self.sla.state in ACTIVE_STATES
 
+  def test_disabled_does_not_activate_on_stale_last_speed_limit_pcm_long(self):
+    # Engaging on an untagged road (speed_limit=0) with a stale highway speed_limit_final_last
+    for _ in range(int(3. / DT_MDL)):
+      self.sla.update(True, False, SPEED_LIMITS['city'], 0, SPEED_LIMITS['city'], 0., SPEED_LIMITS['highway'], True, 0, self.events_sp)
+    assert self.sla.state == SpeedLimitAssistState.pending
+    assert not self.sla.is_active
+
+  def test_disabled_does_not_activate_on_stale_last_speed_limit_non_pcm_long(self):
+    self.sla.pcm_op_long = False
+    # Engaging at city speed on an untagged road with a stale highway limit should not prompt or activate
+    for _ in range(int(3. / DT_MDL)):
+      self.sla.update(True, False, SPEED_LIMITS['city'], 0, SPEED_LIMITS['city'], 0., SPEED_LIMITS['highway'], True, 0, self.events_sp)
+    assert self.sla.state == SpeedLimitAssistState.inactive
+    assert not self.sla.is_active
+    assert self.sla.output_v_target == V_CRUISE_UNSET
+
+    # Once a live speed limit arrives, SLA should prompt for that live limit
+    self.sla.update(True, False, SPEED_LIMITS['city'], 0, SPEED_LIMITS['city'], SPEED_LIMITS['residential'],
+                    SPEED_LIMITS['residential'], True, 0, self.events_sp)
+    assert self.sla.state == SpeedLimitAssistState.preActive
+
+  def test_inactive_does_not_prompt_when_speed_limit_drops_to_zero(self):
+    self.sla.pcm_op_long = False
+    self.sla.state = SpeedLimitAssistState.inactive
+    self.sla.speed_limit_prev = SPEED_LIMITS['highway']
+    self.sla.update(True, False, SPEED_LIMITS['city'], 0, SPEED_LIMITS['city'], 0., SPEED_LIMITS['highway'], True, 0, self.events_sp)
+    assert self.sla.state == SpeedLimitAssistState.inactive
+
 
 class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
 
