@@ -126,7 +126,7 @@ class HardwareComma(HardwareBase):
       return int(f.read())
 
   def set_ir_power(self, percent: int):
-    if self.get_device_type() == "tizi":
+    if self.get_device_type() in ("tici", "tizi"):
       return
 
     value = int((percent / 100) * 300)
@@ -400,13 +400,17 @@ class HardwareComma(HardwareBase):
     sudo_write("Y", "/sys/kernel/debug/msm_vidc/disable_thermal_mitigation")
 
     # pandad core
-    affine_irq(3, "spi_geni")         # SPI
-    try:
-      pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
-      subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
-      subprocess.call(["sudo", "taskset", "-pc", "3", pid])
-    except subprocess.CalledProcessError as e:
-      print(str(e))
+    if self.get_device_type() == "tici":
+      affine_irq(3, "xhci-hcd:usb3")  # aux panda USB (or potentially anything else on USB)
+      affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
+    else:
+      affine_irq(3, "spi_geni")         # SPI
+      try:
+        pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
+        subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
+        subprocess.call(["sudo", "taskset", "-pc", "3", pid])
+      except subprocess.CalledProcessError as e:
+        print(str(e))
 
   def get_modem_data_usage(self):
     ms = self.get_modem_state()

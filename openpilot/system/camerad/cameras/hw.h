@@ -14,7 +14,7 @@ typedef enum {
   ISP_BPS_PROCESSED,  // fully processed image through the BPS
 } SpectraOutputType;
 
-// For the comma 3X three camera platform
+// For the comma 3/3X/4 three camera platform
 
 struct CameraConfig {
   int camera_num;
@@ -67,7 +67,7 @@ const CameraConfig CABIN_CAMERA_CONFIG = {
   .phy = CAM_ISP_IFE_IN_RES_PHY_2,
   .vignetting_correction = false,
   .output_type = ISP_BPS_PROCESSED,
-  .staggered_sof = true,
+  .staggered_sof = true,  // disabled at runtime for AR0231 / tici (stock dos firmware uses 0ms FSIN offset)
 };
 
 const CameraConfig ALL_CAMERA_CONFIGS[] = {WIDE_ROAD_CAMERA_CONFIG, NARROW_ROAD_CAMERA_CONFIG, CABIN_CAMERA_CONFIG};
