@@ -91,13 +91,14 @@ class WelcomeOverlay:
   def render(self, rect: rl.Rectangle) -> None:
     if self.dismissed:
       return
-
+      
+  try:
     elapsed = time.monotonic() - self.start_time
     if elapsed >= self.duration or rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
       self.dismissed = True
       return
 
-    try:
+    
       x, y, w, h = int(rect.x), int(rect.y), int(rect.width), int(rect.height)
 
       # Full-screen dark background
