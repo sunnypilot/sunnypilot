@@ -4,8 +4,11 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from openpilot.common.constants import CV
+
 LIMIT_ADAPT_ACC = -1.  # m/s^2 Ideal acceleration for the adapting (braking) phase when approaching speed limits.
 LIMIT_MAX_MAP_DATA_AGE = 10.  # s Maximum time to hold to map data, then consider it invalid inside limits controllers.
+SPEED_LIMIT_EQUAL_TOLERANCE = 0.1 * CV.KPH_TO_MS
 LOOKAHEAD_FACTOR_SCALE = 100
 LOOKAHEAD_FACTOR_MAX = 1000
 LOOKAHEAD_FACTOR_STEP = 25

@@ -35,6 +35,7 @@ def _osm(current_kph, ahead_kph):
   osm = OsmMapData.__new__(OsmMapData)
   osm.mem_params = FakeMemParams(MapSpeedLimit=current_kph * KPH,
                                  NextMapSpeedLimit={"speedlimit": ahead_kph * KPH, "latitude": 0, "longitude": 0})
+  osm._reset_speed_limit_handoff()
   osm._native_direction_valid = lambda: True
   return osm
 

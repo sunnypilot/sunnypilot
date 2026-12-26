@@ -6,15 +6,12 @@ See the LICENSE.md file in the root directory for more details.
 """
 import json
 import platform
-import time
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import (
-  OsmMapData, SPEED_LIMIT_HANDOFF_HOLD_S,
-)
+from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.sunnypilot.navd.helpers import Coordinate
 
 
@@ -127,12 +124,31 @@ class TestOsmSpeedLimitHandoff(OpenpilotTestCase):
     osm._update_speed_limit_handoff()
     assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 70
 
-  def test_handoff_hold_expires_without_current_update(self):
+  def test_handoff_hold_persists_beyond_time_limit_at_low_speed(self, mocker):
+    clock = mocker.patch('openpilot.sunnypilot.mapd.live_map_data.osm_map_data.time.monotonic', return_value=1000.)
     osm = self._map(100, 70)
     osm._update_speed_limit_handoff()
     assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 70
 
-    osm._handoff_since = time.monotonic() - SPEED_LIMIT_HANDOFF_HOLD_S - 1.
+    # Stopped or crawling just past the boundary: mapd can stay on the old way
+    # for longer than the old 3 s timeout, but the limit must not revert.
+    clock.return_value = 1010.
+    osm._update_speed_limit_handoff()
+    assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 70
+
+  def test_handoff_hold_expires_after_distance_without_current_update(self):
+    osm = self._map(100, 70)
+    osm._update_speed_limit_handoff()
+    assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 70
+
+    # Travel well past mapd's catch-up range. The stale hold ends.
+    osm.last_position = Coordinate(0.0013, 0.0)
+    osm._update_speed_limit_handoff()
+    assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 100
+    assert osm._handoff_limit == 0.
+
+    # The consumed boundary is not promoted again by jitter back near it.
+    osm.last_position = Coordinate(0.001, 0.0)
     osm._update_speed_limit_handoff()
     assert round(osm.get_current_speed_limit() * CV.MS_TO_KPH) == 100
     assert osm._handoff_limit == 0.

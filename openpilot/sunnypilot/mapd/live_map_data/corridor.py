@@ -3,6 +3,7 @@ import math
 EARTH_RADIUS_M = 6371000.0
 MAX_POSITION_EXTENSION_M = 150.0
 MAX_POSITION_DISTANCE_M = 20.0
+ROAD_GEOMETRY_BEHIND_M = 50.0
 
 
 def distance_m(a, b):
@@ -65,7 +66,7 @@ def road_geometry_window(points, position, heading):
   """Keep full topology endpoints and bound a corridor around the vehicle."""
   points = extend_geometry_to_position(points, position)
   progress, _ = closest_progress(points, position, heading=heading)
-  return geometry_between(points, max(0., progress - 50.), progress + 1000.)[:256]
+  return geometry_between(points, max(0., progress - ROAD_GEOMETRY_BEHIND_M), progress + 1000.)[:256]
 
 
 def closest_progress(points, position, minimum_progress=0.0, maximum_progress=math.inf, heading=None):

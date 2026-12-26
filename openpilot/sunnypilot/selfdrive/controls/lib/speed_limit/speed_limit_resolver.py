@@ -14,7 +14,7 @@ from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import (
-  LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LOOKAHEAD_FACTOR_SCALE, LOOKAHEAD_FACTOR_MAX,
+  LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LOOKAHEAD_FACTOR_SCALE, LOOKAHEAD_FACTOR_MAX, SPEED_LIMIT_EQUAL_TOLERANCE,
 )
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.unlimited import is_unlimited_car_limit, UNLIMITED_TARGET_MS
@@ -24,7 +24,7 @@ SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 SPEED_LIMIT_TARGET_JITTER_HOLD_PERIOD = 1.0
 SPEED_LIMIT_LOWER_APPROACH_HANDOFF_HOLD_S = 3.0
-SPEED_LIMIT_EQUAL_TOLERANCE = 0.1 * CV.KPH_TO_MS
+SPEED_LIMIT_LOWER_APPROACH_DISTANCE_JUMP_M = 30.
 
 
 class SpeedLimitResolver:
@@ -93,12 +93,14 @@ class SpeedLimitResolver:
     self._latched_lower_current_limit = 0.
     self._latched_lower_unlimited = False
     self._latched_lower_seen_at = 0.
+    self._latched_lower_distance = 0.
 
   def _clear_latched_lower_limit(self) -> None:
     self._latched_lower_limit = 0.
     self._latched_lower_current_limit = 0.
     self._latched_lower_unlimited = False
     self._latched_lower_seen_at = 0.
+    self._latched_lower_distance = 0.
 
   def update_speed_limit_states(self, hold_lower_limit: bool = False) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -218,8 +220,10 @@ class SpeedLimitResolver:
     higher_limit_ahead = speed_limit > 0. and next_speed_limit > speed_limit
 
     same_current_limit = abs(speed_limit - self._latched_lower_current_limit) <= SPEED_LIMIT_EQUAL_TOLERANCE
+    same_distance = (distance_to_speed_limit_ahead <=
+                     self._latched_lower_distance + SPEED_LIMIT_LOWER_APPROACH_DISTANCE_JUMP_M)
     matched_latch = (self._latched_lower_limit > 0. and next_speed_limit > 0. and same_current_limit and
-                     abs(next_speed_limit - self._latched_lower_limit) <= SPEED_LIMIT_EQUAL_TOLERANCE)
+                     same_distance and abs(next_speed_limit - self._latched_lower_limit) <= SPEED_LIMIT_EQUAL_TOLERANCE)
     # mapd can briefly stop reporting the upcoming limit while it promotes that
     # limit to current. Keep the already-qualified lower target over that gap.
     hold_latched_handoff = (self._latched_lower_limit > 0. and not lower_limit_ahead and next_speed_limit <= 0. and
@@ -234,6 +238,7 @@ class SpeedLimitResolver:
       self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
       self.map_limit_unlimited = self._latched_lower_unlimited
       self._latched_lower_seen_at = now
+      self._latched_lower_distance = distance_to_speed_limit_ahead
     elif lower_limit_ahead:
       adapt_distance = 0.
       if next_speed_limit < self.v_ego:
@@ -253,6 +258,7 @@ class SpeedLimitResolver:
         self._latched_lower_current_limit = speed_limit
         self._latched_lower_unlimited = self.map_ahead_unlimited
         self._latched_lower_seen_at = now
+        self._latched_lower_distance = distance_to_speed_limit_ahead
       else:
         self._clear_latched_lower_limit()
     elif hold_latched_handoff:

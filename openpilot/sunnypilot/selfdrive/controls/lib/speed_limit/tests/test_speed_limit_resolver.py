@@ -358,6 +358,32 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert round(resolver.speed_limit * CV.MS_TO_KPH) == 100
     assert resolver._latched_lower_limit == 0.
 
+  def test_latched_lower_limit_clears_when_boundary_moves_farther(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_down = 0.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 100 * CV.KPH_TO_MS
+    map_data.speedLimitValid = True
+    map_data.speedLimitAhead = 70 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadDistance = 190.
+    resolver.update(100 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # Small refreshes of the same boundary keep the latch.
+    map_data.speedLimitAheadDistance = 195.
+    resolver.update(70 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # The same upcoming limit now belongs to a different, much farther boundary.
+    map_data.speedLimitAheadDistance = 400.
+    resolver.update(70 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 100
+    assert resolver._latched_lower_limit == 0.
+
   def test_upcoming_lower_limit_used_without_current_map_limit(self, mocker):
     resolver = SpeedLimitResolver()
     resolver.policy = Policy.map_data_only
