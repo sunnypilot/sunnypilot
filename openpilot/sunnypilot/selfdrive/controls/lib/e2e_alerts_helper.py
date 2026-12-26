@@ -31,7 +31,9 @@ class E2EAlertsHelper:
   def __init__(self, CP: structs.CarParams):
     self._params = Params()
     # the gears that do not raise wrongGear (selfdrive/car/car_events.py)
-    self.drivable_gears = (GearShifter.drive, *interfaces[CP.carFingerprint].DRIVABLE_GEARS)
+    # an unknown fingerprint (a default CarParams in tests, a stale cached one) falls back to drive alone
+    iface = interfaces.get(CP.carFingerprint)
+    self.drivable_gears = (GearShifter.drive, *(iface.DRIVABLE_GEARS if iface is not None else ()))
     self.frame = -1
     self.green_light_state = E2EStates.INACTIVE
     self.prev_green_light_state = E2EStates.INACTIVE

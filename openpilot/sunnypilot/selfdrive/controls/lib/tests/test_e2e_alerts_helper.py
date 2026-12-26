@@ -66,6 +66,10 @@ class TestE2EAlertsHelper(OpenpilotTestCase):
     self.stop(gear, lead_d=4.0)
     assert self.chimes(gear, 2.0, lead_d=6.0) == 1  # the lead pulls away (still inside the 8 m arming range)
 
+  def test_unknown_fingerprint_allows_drive_only(self):
+    helper = E2EAlertsHelper(structs.CarParams())
+    assert helper.drivable_gears == (GearShifter.drive,)
+
   @parameterized.expand(NOT_FORWARD_GEARS)
   def test_no_chimes_when_not_in_a_forward_gear(self, gear):
     self.stop(gear)
