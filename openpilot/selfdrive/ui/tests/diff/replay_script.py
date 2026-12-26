@@ -405,8 +405,12 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   def do_onboarding() -> None:
     """Click through the training guide and close."""
-    from openpilot.selfdrive.ui.layouts.training_guide import STEP_RECTS
-    for r in STEP_RECTS:
+    from openpilot.system.ui.lib.application import gui_app
+    if gui_app.sunnypilot_ui():
+      from openpilot.selfdrive.ui.sunnypilot.layouts.training_guide import STEP_RECTS_SP as step_rects
+    else:
+      from openpilot.selfdrive.ui.layouts.training_guide import STEP_RECTS as step_rects
+    for r in step_rects:
       script.click(int(r.x + r.width / 2), int(r.y + r.height / 2), wait_after=FAST_CLICK)
 
   def type_keyboard() -> None:
