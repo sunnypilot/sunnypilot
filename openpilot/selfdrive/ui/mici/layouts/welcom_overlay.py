@@ -2,7 +2,7 @@ import os
 import shutil
 import subprocess
 import time
-import pyray as rl
+import raylib_nb as rl
 from openpilot.common.params import Params
 
 
