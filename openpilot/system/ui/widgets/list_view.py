@@ -404,9 +404,6 @@ class ListItem[A: ItemAction | None](Widget):
     return _resolve_value(self._description, "")
 
   def get_item_height(self, font: rl.Font, max_width: int) -> float:
-    if not self.is_visible:
-      return 0
-
     height = float(ITEM_BASE_HEIGHT)
     if self.description_visible:
       description_height = self._html_renderer.get_total_height(max_width)
