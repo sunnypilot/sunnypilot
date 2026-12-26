@@ -194,7 +194,12 @@ def finalize_update() -> None:
 
 
 def handle_agnos_update() -> None:
-  from openpilot.common.hardware.comma.agnos import flash_agnos_update, get_target_slot_number
+  from openpilot.common.hardware.comma.agnos import (
+    AGNOS_MANIFEST_FILE,
+    AGNOS_TICI_MANIFEST_FILE,
+    flash_agnos_update,
+    get_target_slot_number,
+  )
 
   cur_version = HARDWARE.get_os_version()
   updated_version = run(["bash", "-c", r"unset AGNOS_VERSION && source launch_env.sh && \
@@ -204,14 +209,21 @@ def handle_agnos_update() -> None:
   if cur_version == updated_version:
     return
 
+  if HARDWARE.get_device_type() == "tici":
+    manifest_path = os.path.join(OVERLAY_MERGED, AGNOS_TICI_MANIFEST_FILE)
+    if not os.path.isfile(manifest_path):
+      cloudlog.warning(f"Skipping AGNOS OTA on comma 3 (tici): {manifest_path} not found")
+      return
+  else:
+    manifest_path = os.path.join(OVERLAY_MERGED, AGNOS_MANIFEST_FILE)
+    if not os.path.isfile(manifest_path):  # releases before the openpilot/ move
+      manifest_path = os.path.join(OVERLAY_MERGED, "system/hardware/tici/agnos.json")
+
   # prevent an openpilot getting swapped in with a mismatched or partially downloaded agnos
   set_consistent_flag(False)
 
   cloudlog.info(f"Beginning background installation for AGNOS {updated_version}")
 
-  manifest_path = os.path.join(OVERLAY_MERGED, "openpilot/system/hardware/comma/agnos.json")
-  if not os.path.isfile(manifest_path):  # releases before the openpilot/ move
-    manifest_path = os.path.join(OVERLAY_MERGED, "system/hardware/tici/agnos.json")
   target_slot_number = get_target_slot_number()
   flash_agnos_update(manifest_path, target_slot_number, cloudlog)
 
