@@ -10,6 +10,8 @@ from pathlib import Path
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.developer import DeveloperLayout
+from openpilot.selfdrive.ui.sunnypilot.layouts.dev_training_guide import DevTrainingGuideSP
+from openpilot.sunnypilot.common.dev_training import has_completed_dev_training, mark_dev_training_completed
 from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.ui.lib.application import gui_app
@@ -31,6 +33,13 @@ class DeveloperLayoutSP(DeveloperLayout):
     self._is_release_branch: bool = self._is_release or ui_state.params.get_bool("IsReleaseSpBranch")
     self._is_development_branch: bool = ui_state.params.get_bool("IsTestedBranch") or ui_state.params.get_bool("IsDevelopmentBranch")
     self._initialize_items()
+    self._alpha_long_toggle.set_description(lambda: tr(
+      "<b>WARNING: sunnypilot longitudinal control is in alpha for this car and disables factory " +
+      "Automatic Emergency Braking (AEB) on most vehicles.</b><br><br>" +
+      "On this car, sunnypilot defaults to the car's built-in ACC. " +
+      "Enable this to switch to sunnypilot longitudinal control. " +
+      "Changing this setting restarts sunnypilot if the car is on."
+    ))
 
     for item in self.items:
       self._scroller.add_widget(item)
@@ -52,7 +61,63 @@ class DeveloperLayoutSP(DeveloperLayout):
 
     self.error_log_btn = button_item(tr("Error Log"), tr("VIEW"), tr("View the error log for sunnypilot crashes."), callback=self._on_error_log_clicked)
 
-    self.items: list = [self.show_advanced_controls, self.enable_github_runner_toggle, self.enable_copyparty_toggle, self.prebuilt_toggle, self.error_log_btn,]
+    self.dev_training_btn = button_item(
+      tr("Developer Training Guide"),
+      tr("REVIEW"),
+      tr("Review the warnings and risks for Alpha Longitudinal, advanced models, and developer test modes."),
+      callback=self._on_review_dev_training,
+      enabled=ui_state.is_offroad,
+    )
+
+    self.items: list = [
+      self.dev_training_btn,
+      self.show_advanced_controls,
+      self.enable_github_runner_toggle,
+      self.enable_copyparty_toggle,
+      self.prebuilt_toggle,
+      self.error_log_btn,
+    ]
+
+  def _on_review_dev_training(self):
+    gui_app.push_widget(DevTrainingGuideSP(completed_callback=lambda: mark_dev_training_completed(self._params)))
+
+  def _require_dev_training(self, toggle, on_allowed):
+    if has_completed_dev_training(self._params):
+      on_allowed()
+      return
+
+    toggle.action_item.set_state(False)
+
+    def _after_training():
+      mark_dev_training_completed(self._params)
+      toggle.action_item.set_state(True)
+      on_allowed()
+
+    gui_app.push_widget(DevTrainingGuideSP(completed_callback=_after_training))
+
+  def _on_joystick_debug_mode(self, state: bool):
+    if state:
+      self._require_dev_training(self._joystick_toggle, lambda: super(DeveloperLayoutSP, self)._on_joystick_debug_mode(True))
+    else:
+      super()._on_joystick_debug_mode(False)
+
+  def _on_long_maneuver_mode(self, state: bool):
+    if state:
+      self._require_dev_training(self._long_maneuver_toggle, lambda: super(DeveloperLayoutSP, self)._on_long_maneuver_mode(True))
+    else:
+      super()._on_long_maneuver_mode(False)
+
+  def _on_lat_maneuver_mode(self, state: bool):
+    if state:
+      self._require_dev_training(self._lat_maneuver_toggle, lambda: super(DeveloperLayoutSP, self)._on_lat_maneuver_mode(True))
+    else:
+      super()._on_lat_maneuver_mode(False)
+
+  def _on_alpha_long_enabled(self, state: bool):
+    if state:
+      self._require_dev_training(self._alpha_long_toggle, lambda: super(DeveloperLayoutSP, self)._on_alpha_long_enabled(True))
+    else:
+      super()._on_alpha_long_enabled(False)
 
   @staticmethod
   def _on_prebuilt_toggled(state):
