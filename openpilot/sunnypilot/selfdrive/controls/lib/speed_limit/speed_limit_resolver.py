@@ -151,9 +151,7 @@ class SpeedLimitResolver:
       return 0.
     return value / LOOKAHEAD_FACTOR_SCALE
 
-  def _get_speed_limit_offset(self, speed_limit: float | None = None, unlimited: bool = False) -> float:
-    if unlimited:
-      return 0.
+  def _get_speed_limit_offset(self, speed_limit: float | None = None) -> float:
     speed_limit = self.speed_limit if speed_limit is None else speed_limit
     if self.offset_type == OffsetType.off:
       return 0
@@ -317,7 +315,9 @@ class SpeedLimitResolver:
     self.update_params()
 
     self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm, current_only)
-    self.speed_limit_offset = self._get_speed_limit_offset(unlimited=self.speed_limit_unlimited)
+    # Unlimited sections use UNLIMITED_TARGET_MS as their speed_limit, so the
+    # configured offset applies to that advisory target just like any limit.
+    self.speed_limit_offset = self._get_speed_limit_offset()
 
     self.update_speed_limit_states(hold_lower_limit)
 

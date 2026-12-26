@@ -103,7 +103,7 @@ class SpeedLimitSettingsLayout(Widget):
           min_value=0,
           max_value=LOOKAHEAD_FACTOR_MAX,
           value_change_step=LOOKAHEAD_FACTOR_STEP,
-          description=tr("Lookahead distance ≈ current limit (km/h), or upcoming limit if unknown, × multiplier metres. Uses braking distance too. Set to 0 for braking distance only."),
+          description=tr("Lookahead distance ≈ current limit (km/h), or upcoming limit if unknown, × multiplier metres (e.g. 100 × 2.5 = 250 m). Uses braking distance too. Set to 0 for braking distance only."),
           label_callback=self._get_lookahead_label,
         ),
         option_item_sp(
@@ -112,7 +112,7 @@ class SpeedLimitSettingsLayout(Widget):
           min_value=0,
           max_value=LOOKAHEAD_FACTOR_MAX,
           value_change_step=LOOKAHEAD_FACTOR_STEP,
-          description=tr("Lookahead distance ≈ current limit (km/h) × multiplier metres. Auto may accelerate before the sign and exceed the current limit. Set to 0 to wait until the sign."),
+          description=tr("Lookahead distance ≈ current limit (km/h) × multiplier metres (e.g. 70 × 2.5 = 175 m, not the upcoming limit). Auto may accelerate before the sign and exceed the current limit. Set to 0 to wait until the sign."),
           label_callback=self._get_lookahead_label,
         ),
       ]

@@ -240,6 +240,24 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
 
       assert round(resolver.speed_limit * CV.MS_TO_KPH) == expected_kph
 
+  def test_higher_limit_lookahead_distance_uses_current_70kph_times_multiplier(self, mocker):
+    # 70 km/h current, 100 km/h upcoming, factor 2.5 -> 175 m (70 * 2.5), not 250 m.
+    for distance, expected_kph in ((176., 70), (174., 100)):
+      resolver = SpeedLimitResolver()
+      resolver.policy = Policy.map_data_only
+      resolver.lookahead_speed_factor_up = 2.5
+
+      sm_mock = setup_sm_mock(mocker)
+      map_data = sm_mock['liveMapDataSP']
+      map_data.speedLimit = 70 * CV.KPH_TO_MS
+      map_data.speedLimitAhead = 100 * CV.KPH_TO_MS
+      map_data.speedLimitAheadValid = True
+      map_data.speedLimitAheadDistance = distance
+
+      resolver.update(70 * CV.KPH_TO_MS, sm_mock)
+
+      assert round(resolver.speed_limit * CV.MS_TO_KPH) == expected_kph
+
   def test_higher_unlimited_limit_lookahead_carries_unlimited_state(self, mocker):
     resolver = SpeedLimitResolver()
     resolver.policy = Policy.map_data_only
@@ -259,7 +277,7 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
     assert resolver.speed_limit_unlimited
 
-  def test_unlimited_map_limit_targets_130_without_offset(self, mocker):
+  def test_unlimited_map_limit_applies_offset(self, mocker):
     resolver = SpeedLimitResolver()
     resolver.policy = Policy.map_data_priority
     resolver.offset_type = OffsetType.percentage
@@ -276,7 +294,26 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert resolver.source == SpeedLimitSource.map
     assert resolver.speed_limit_unlimited
     assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
-    assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 130
+    assert round(resolver.speed_limit_offset * CV.MS_TO_KPH, 1) == 2.6
+    assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 133
+
+  def test_unlimited_car_limit_applies_offset(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.car_state_only
+    resolver.offset_type = OffsetType.fixed
+    resolver.is_metric = True
+    resolver.offset_value = 5
+
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock['carStateSP'].speedLimit = 253 * CV.KPH_TO_MS
+
+    resolver.update(120 * CV.KPH_TO_MS, sm_mock)
+
+    assert resolver.source == SpeedLimitSource.car
+    assert resolver.speed_limit_unlimited
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
+    assert round(resolver.speed_limit_offset * CV.MS_TO_KPH) == 5
+    assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 135
 
   def test_latched_lower_limit_survives_braking_distance_shrinking(self, mocker):
     resolver = SpeedLimitResolver()
