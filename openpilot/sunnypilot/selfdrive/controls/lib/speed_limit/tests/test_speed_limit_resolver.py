@@ -13,7 +13,9 @@ from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
 
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import (
+  SpeedLimitResolver, ALL_SOURCES, SPEED_LIMIT_LOWER_APPROACH_HANDOFF_HOLD_S,
+)
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import OffsetType, Policy
 from openpilot.common.test import OpenpilotTestCase
 
@@ -275,6 +277,86 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert resolver.speed_limit_unlimited
     assert round(resolver.speed_limit * CV.MS_TO_KPH) == 130
     assert round(resolver.speed_limit_final_last * CV.MS_TO_KPH) == 130
+
+  def test_latched_lower_limit_survives_braking_distance_shrinking(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_down = 0.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 100 * CV.KPH_TO_MS
+    map_data.speedLimitValid = True
+    map_data.speedLimitAhead = 70 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadDistance = 190.
+
+    resolver.update(100 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # Ego slowed faster than the ideal profile, shrinking adapt_distance while
+    # still approaching the boundary. The selected lower limit must stay active.
+    map_data.speedLimitAheadDistance = 80.
+    resolver.update(70 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+    assert resolver.distance > 0.
+
+    map_data.speedLimitAheadDistance = 30.
+    resolver.update(65 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # When mapd promotes the limit to current, the latch ends on the same target.
+    map_data.speedLimit = 70 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = False
+    resolver.update(65 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+    assert resolver._latched_lower_limit == 0.
+
+  def test_latched_lower_limit_holds_brief_map_handoff_gap(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_down = 0.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 100 * CV.KPH_TO_MS
+    map_data.speedLimitValid = True
+    map_data.speedLimitAhead = 70 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadDistance = 190.
+    resolver.update(100 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # Upcoming report drops while current is still the old limit: hold briefly.
+    map_data.speedLimitAheadValid = False
+    map_data.speedLimitAheadDistance = 0.
+    resolver.update(65 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    # A prolonged gap expires the hold instead of keeping a stale upcoming limit.
+    resolver._latched_lower_seen_at = time.monotonic() - SPEED_LIMIT_LOWER_APPROACH_HANDOFF_HOLD_S - 1.
+    resolver.update(65 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 100
+    assert resolver._latched_lower_limit == 0.
+
+  def test_engagement_clears_latched_lower_limit(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.lookahead_speed_factor_down = 0.
+
+    sm_mock = setup_sm_mock(mocker)
+    map_data = sm_mock['liveMapDataSP']
+    map_data.speedLimit = 100 * CV.KPH_TO_MS
+    map_data.speedLimitValid = True
+    map_data.speedLimitAhead = 70 * CV.KPH_TO_MS
+    map_data.speedLimitAheadValid = True
+    map_data.speedLimitAheadDistance = 190.
+    resolver.update(100 * CV.KPH_TO_MS, sm_mock)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 70
+
+    resolver.update(100 * CV.KPH_TO_MS, sm_mock, current_only=True)
+    assert round(resolver.speed_limit * CV.MS_TO_KPH) == 100
+    assert resolver._latched_lower_limit == 0.
 
   def test_upcoming_lower_limit_used_without_current_map_limit(self, mocker):
     resolver = SpeedLimitResolver()

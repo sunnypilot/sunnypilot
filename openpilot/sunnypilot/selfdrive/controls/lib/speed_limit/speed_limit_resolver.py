@@ -23,6 +23,10 @@ SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
 ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 SPEED_LIMIT_TARGET_JITTER_HOLD_PERIOD = 1.0
+SPEED_LIMIT_LOWER_APPROACH_HANDOFF_HOLD_S = 3.0
+SPEED_LIMIT_EQUAL_TOLERANCE = 0.1 * CV.KPH_TO_MS
+
+
 class SpeedLimitResolver:
   limit_solutions: dict[custom.LongitudinalPlanSP.SpeedLimit.Source, float]
   distance_solutions: dict[custom.LongitudinalPlanSP.SpeedLimit.Source, float]
@@ -85,6 +89,16 @@ class SpeedLimitResolver:
     self._map_current_speed_limit = 0.
     self.lookahead_speed_factor_down = self._get_lookahead_factor("SpeedLimitLookaheadFactorDown")
     self.lookahead_speed_factor_up = self._get_lookahead_factor("SpeedLimitLookaheadFactorUp")
+    self._latched_lower_limit = 0.
+    self._latched_lower_current_limit = 0.
+    self._latched_lower_unlimited = False
+    self._latched_lower_seen_at = 0.
+
+  def _clear_latched_lower_limit(self) -> None:
+    self._latched_lower_limit = 0.
+    self._latched_lower_current_limit = 0.
+    self._latched_lower_unlimited = False
+    self._latched_lower_seen_at = 0.
 
   def update_speed_limit_states(self, hold_lower_limit: bool = False) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -172,6 +186,7 @@ class SpeedLimitResolver:
     # GPS timestamps are wall-clock time, so use receive times, which share the monotonic clock.
     oldest_data_time = min(sm.recv_time[self._gps_location_service], sm.recv_time['liveMapDataSP'])
     if time.monotonic() - oldest_data_time > LIMIT_MAX_MAP_DATA_AGE:
+      self._clear_latched_lower_limit()
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
@@ -188,7 +203,8 @@ class SpeedLimitResolver:
   def _calculate_map_data_limits(self, sm: messaging.SubMaster, speed_limit: float, next_speed_limit: float) -> None:
     map_data = sm['liveMapDataSP']
 
-    distance_since_map_data = self.v_ego * (time.monotonic() - sm.recv_time['liveMapDataSP'])
+    now = time.monotonic()
+    distance_since_map_data = self.v_ego * (now - sm.recv_time['liveMapDataSP'])
     distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_map_data)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit
@@ -200,7 +216,25 @@ class SpeedLimitResolver:
     reference_limit = speed_limit if speed_limit > 0. else self.v_ego
     lower_limit_ahead = 0. < next_speed_limit < reference_limit
     higher_limit_ahead = speed_limit > 0. and next_speed_limit > speed_limit
-    if lower_limit_ahead:
+
+    same_current_limit = abs(speed_limit - self._latched_lower_current_limit) <= SPEED_LIMIT_EQUAL_TOLERANCE
+    matched_latch = (self._latched_lower_limit > 0. and next_speed_limit > 0. and same_current_limit and
+                     abs(next_speed_limit - self._latched_lower_limit) <= SPEED_LIMIT_EQUAL_TOLERANCE)
+    # mapd can briefly stop reporting the upcoming limit while it promotes that
+    # limit to current. Keep the already-qualified lower target over that gap.
+    hold_latched_handoff = (self._latched_lower_limit > 0. and not lower_limit_ahead and next_speed_limit <= 0. and
+                            same_current_limit and self._latched_lower_limit < speed_limit - SPEED_LIMIT_EQUAL_TOLERANCE and
+                            now - self._latched_lower_seen_at <= SPEED_LIMIT_LOWER_APPROACH_HANDOFF_HOLD_S)
+
+    if matched_latch:
+      # Once selected, keep the lower target latched while it approaches: the
+      # braking-distance trigger shrinks as ego slows and would otherwise revert
+      # to the old higher limit before the boundary.
+      self.limit_solutions[SpeedLimitSource.map] = self._latched_lower_limit
+      self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
+      self.map_limit_unlimited = self._latched_lower_unlimited
+      self._latched_lower_seen_at = now
+    elif lower_limit_ahead:
       adapt_distance = 0.
       if next_speed_limit < self.v_ego:
         adapt_time = (next_speed_limit - self.v_ego) / LIMIT_ADAPT_ACC
@@ -215,14 +249,26 @@ class SpeedLimitResolver:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
         self.map_limit_unlimited = self.map_ahead_unlimited
-    elif higher_limit_ahead:
-      # Start adapting toward a higher map limit before reaching its boundary.
-      # There is no braking-distance trigger for a speed increase.
-      lookahead_distance = speed_limit * CV.MS_TO_KPH * self.lookahead_speed_factor_up
-      if distance_to_speed_limit_ahead <= lookahead_distance:
-        self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
-        self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
-        self.map_limit_unlimited = self.map_ahead_unlimited
+        self._latched_lower_limit = next_speed_limit
+        self._latched_lower_current_limit = speed_limit
+        self._latched_lower_unlimited = self.map_ahead_unlimited
+        self._latched_lower_seen_at = now
+      else:
+        self._clear_latched_lower_limit()
+    elif hold_latched_handoff:
+      self.limit_solutions[SpeedLimitSource.map] = self._latched_lower_limit
+      self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
+      self.map_limit_unlimited = self._latched_lower_unlimited
+    else:
+      self._clear_latched_lower_limit()
+      if higher_limit_ahead:
+        # Start adapting toward a higher map limit before reaching its boundary.
+        # There is no braking-distance trigger for a speed increase.
+        lookahead_distance = speed_limit * CV.MS_TO_KPH * self.lookahead_speed_factor_up
+        if distance_to_speed_limit_ahead <= lookahead_distance:
+          self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
+          self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
+          self.map_limit_unlimited = self.map_ahead_unlimited
 
   def _get_source_solution_according_to_policy(self) -> custom.LongitudinalPlanSP.SpeedLimit.Source:
     sources_for_policy = self._policy_to_sources_map[Policy(self.policy)]
@@ -247,6 +293,7 @@ class SpeedLimitResolver:
 
     if current_only:
       # Engagement accepts the present zone, never an upcoming map target.
+      self._clear_latched_lower_limit()
       self.limit_solutions[SpeedLimitSource.map] = self._map_current_speed_limit
       self.distance_solutions[SpeedLimitSource.map] = 0.
       self.map_limit_unlimited = self._map_current_unlimited
