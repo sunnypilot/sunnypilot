@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from openpilot.selfdrive.ui.mici.widgets.button import BigPillButton, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
+from openpilot.selfdrive.ui.sunnypilot.ui_state import SpeedControl
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
@@ -31,7 +32,7 @@ class SunnylinkConsentPage(NavScroller):
     self._scroller.add_widgets([
       GreyBigButton("sunnylink", "scroll to continue",
                     gui_app.texture("../../sunnypilot/selfdrive/assets/logo.png", 64, 64)),
-      GreyBigButton("", "sunnylink enables encrypted settings backup, restore, and remote configuration."),
+      GreyBigButton("", "sunnylink enables remote access to your device, plus settings backup and restore."),
       self._accept_button,
       self._decline_button,
     ])
@@ -48,7 +49,7 @@ class TrainingGuideAttentionNoticeSP(Scroller):
       GreyBigButton("welcome to sunnypilot", "scroll to continue",
                     gui_app.texture("icons_mici/setup/green_info.png", 64, 64)),
       GreyBigButton("", "sunnypilot is a driver assistance system."),
-      GreyBigButton("", "It can assist with steering, accelerating, and braking."),
+      GreyBigButton("", "It can assist with steering and, on supported cars, accelerating and braking."),
       GreyBigButton("", "It works with an attentive driver, not without one. You must be ready to take over at all times."),
       GreyBigButton("", "sunnypilot is not a self-driving car. You are fully responsible for driving the car.",
                     underline="not a self-driving car"),
@@ -93,8 +94,10 @@ class TrainingGuideMadsSP(NavScroller):
       GreyBigButton("MADS\nsteering", "scroll to continue",
                     gui_app.texture("icons_mici/offroad_alerts/green_wheel.png", 64, 64)),
       GreyBigButton("", "Modular Assistive Driving System (MADS) is enabled by default in sunnypilot."),
-      GreyBigButton("", "Steering stays active when you brake or cancel cruise, until Main Cruise or LKAS is off."),
-      GreyBigButton("", "Status dot: green is both, cyan is steering only, purple is speed only."),
+      GreyBigButton("", "Steering may stay on after you brake or cancel, depending on your car and settings."),
+      GreyBigButton("", "If MADS is set to pause, steering resumes when you release the brake."),
+      GreyBigButton("", "Status dot: cyan is steering only, purple is speed only."),
+      GreyBigButton("", "Green, orange, or red means both are on."),
       GreyBigButton("", "Some cars disengage both on brake. Customize MADS in sunnylink."),
       continue_button,
     ])
@@ -107,12 +110,25 @@ class TrainingGuideMaxSpeedSP(NavScroller):
     continue_button = BigPillButton("next")
     continue_button.set_click_callback(continue_callback)
 
+    def speed_card(text: str, *shown_for: SpeedControl) -> GreyBigButton:
+      card = GreyBigButton("", text)
+      card.set_visible(lambda: ui_state.speed_control in shown_for)
+      return card
+
+    factory = (SpeedControl.FACTORY, SpeedControl.FACTORY_ALPHA_AVAILABLE)
+
     self._scroller.add_widgets([
-      GreyBigButton("sunnypilot adaptive cruise control", "scroll to continue",
+      GreyBigButton("speed control", "scroll to continue",
                     gui_app.texture("icons_mici/longitudinal/speed_dial.png", 75, 64)),
-      GreyBigButton("", "On certain supported cars, sunnypilot controls your speed."),
-      GreyBigButton("", "sunnypilot uses your set speed as a maximum, not a target speed to drive."),
-      GreyBigButton("", "It can slow for curves, stop for stop signs, stop for red lights, and more."),
+      speed_card("On certain supported cars, sunnypilot controls your speed.", SpeedControl.SUNNYPILOT),
+      speed_card("sunnypilot uses your set speed as a maximum, not a target speed to drive.", SpeedControl.SUNNYPILOT),
+      speed_card("It can slow for curves, stop for stop signs, stop for red lights, and more.", SpeedControl.SUNNYPILOT),
+      speed_card("It can miss them. Be ready to brake.", SpeedControl.SUNNYPILOT),
+      speed_card("Your car's factory cruise control manages speed.", *factory),
+      speed_card("It won't stop for red lights or stop signs.", *factory),
+      speed_card("sunnypilot speed control (alpha) is off. Turning it on may disable AEB.", SpeedControl.FACTORY_ALPHA_AVAILABLE),
+      speed_card("Speed control depends on your car.", SpeedControl.UNKNOWN),
+      speed_card("Don't expect it to stop for red lights or stop signs.", SpeedControl.UNKNOWN),
       GreyBigButton("", "Adjust the max speed using your cruise control buttons."),
       continue_button,
     ])

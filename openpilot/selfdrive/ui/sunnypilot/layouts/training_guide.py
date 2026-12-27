@@ -16,13 +16,12 @@ from openpilot.selfdrive.ui.layouts.training_guide import (
   _font, _shade, _wrap, draw_distracted_screen, draw_paragraphs,
 )
 from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS
+from openpilot.selfdrive.ui.sunnypilot.ui_state import SpeedControl
 from openpilot.selfdrive.ui.ui_state import UIStatus, ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
-
-ASSETS_SP = "../../sunnypilot/selfdrive/assets/training"
 
 MADS_RECT = rl.Rectangle(PHOTO_X, 0, 810, 1080)
 
@@ -33,13 +32,34 @@ STEP_RECTS_SP = [
 ]
 
 
-class PhotoStepSP(PhotoStep):
-  def __init__(self, icon: str, title: str, body: tuple, prompt: str | None, photo: str, colors,
-               loader: TextureLoader, tap_rect: rl.Rectangle | None = None, on_next: Callable[[], None] | None = None,
-               overlay: Callable[[rl.Vector2, rl.Texture], None] | None = None, photo_path: str | None = None):
-    super().__init__(icon, title, body, prompt, photo, colors, loader, tap_rect, on_next, overlay)
-    if photo_path is not None:
-      self._photo = photo_path
+FACTORY_SPEED = (
+  tr_noop("Your car's factory cruise control manages speed."),
+  tr_noop("It won't stop for red lights or stop signs."),
+)
+SPEED_CONTROL_TEXT = {
+  SpeedControl.UNKNOWN: (
+    tr_noop("Speed control depends on your car."),
+    tr_noop("Don't expect it to stop for red lights or stop signs."),
+  ),
+  SpeedControl.SUNNYPILOT: (
+    tr_noop("When sunnypilot controls speed, this is a maximum, not a target speed. sunnypilot may slow for curves, red lights, and stop signs."),
+    tr_noop("It can miss them. Be ready to brake."),
+  ),
+  SpeedControl.FACTORY: FACTORY_SPEED,
+  SpeedControl.FACTORY_ALPHA_AVAILABLE: (
+    *FACTORY_SPEED,
+    tr_noop("sunnypilot speed control (alpha) is off. Turning it on may disable AEB."),
+  ),
+}
+
+
+class MaxSpeedStep(PhotoStep):
+  def _draw(self, rect: rl.Rectangle):
+    self._body = (
+      tr_noop("Press + or - on your cruise control inputs to adjust the max speed shown in the upper left corner."),
+      SPEED_CONTROL_TEXT[ui_state.speed_control],
+    )
+    super()._draw(rect)
 
 
 class MadsStatusStep(Step):
@@ -186,7 +206,7 @@ class TrainingGuideSP(Widget):
         ),
       ), TEAL, nxt),
       PhotoStep("engage", tr_noop("Engage sunnypilot"), (
-        tr_noop("Turn on Main Cruise or press LKAS/LFA to enable MADS steering, then press “SET” to also engage speed control."),
+        tr_noop("On most cars, turn on Main Cruise or press LKAS/LFA to start steering, then press “SET” to also engage speed control."),
         tr_noop("Screen borders show active controls: green for both, cyan for steering only, and purple for speed only."),
       ), tr_noop("Tap “SET” in the image to continue"), "set", TEAL, loader, SET_RECT, nxt),
       MadsStatusStep("engage", tr_noop("MADS Steering"), (
@@ -199,19 +219,15 @@ class TrainingGuideSP(Widget):
           tr_noop("If sunnypilot senses that your eyes aren't on the road, the system will go through a series of alerts and actions."),
         ),
       ), tr_noop("Tap the driver to continue"), "driver", TEAL, loader, DRIVER_RECT, nxt),
-      PhotoStepSP("distracted", tr_noop("Distracted Driving"), (
+      PhotoStep("distracted", tr_noop("Distracted Driving"), (
         (
           tr_noop("You must pay attention at all times."),
           tr_noop("If you are distracted, sunnypilot shows escalating alerts and locks you out from engaging."),
           tr_noop("On cars where sunnypilot controls speed, persistent distraction will begin decelerating the vehicle."),
         ),
-      ), tr_noop("Tap the alert to continue"), "alert", TEAL, loader, ALERT_RECT, nxt,
-        draw_distracted_screen, photo_path=f"{ASSETS_SP}/photo_alert.png"),
+      ), tr_noop("Tap the alert to continue"), "alert", TEAL, loader, ALERT_RECT, nxt, draw_distracted_screen),
       dm_record,
-      PhotoStep("max_speed", tr_noop("Adjust the Max Speed"), (
-        tr_noop("Press + or - on your cruise control inputs to adjust the max speed shown in the upper left corner."),
-        tr_noop("When sunnypilot controls speed, this is a maximum, not a target speed. sunnypilot may slow for curves, red lights, and stop signs."),
-      ), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
+      MaxSpeedStep("max_speed", tr_noop("Adjust the Max Speed"), (), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
       SectionStep(3, tr_noop("How to change lanes with sunnypilot"), (
         (
           tr_noop("If you are traveling above 20 mph (32 km/h) with steering active, sunnypilot can perform a lane change."),
@@ -228,7 +244,10 @@ class TrainingGuideSP(Widget):
       ), tr_noop("Tap the steering wheel to continue"), "wheel", GRAY, loader, WHEEL_RECT, nxt),
       SectionStep(4, tr_noop("How to disengage sunnypilot"), (
         tr_noop("Press the brake pedal or your car's cancel button to disengage speed control."),
-        tr_noop("With MADS enabled by default, steering stays active until Main Cruise or LKAS/LFA is off, or MADS brake mode is changed in Settings."),
+        (
+          tr_noop("When you brake, steering may stay on, turn off, or pause until you release the brake."),
+          tr_noop("This depends on your car and MADS settings."),
+        ),
       ), BLUE, nxt, BODY_GAP),
       SectionStep("limited", tr_noop("Limited Features"), (
         tr_noop("sunnypilot will not recognize scenarios like construction zones, close cut-ins, or pedestrians."),
@@ -239,17 +258,17 @@ class TrainingGuideSP(Widget):
         tr_noop("You can override the accelerator, brake, and steering at any time."),
         (
           tr_noop("Braking or pressing cancel disengages speed control."),
-          tr_noop("Under default MADS, steering stays active until Main Cruise or LKAS/LFA is off (some cars disengage both on brake)."),
+          tr_noop("Steering may stay on, depending on your car and MADS settings."),
         ),
       ), tr_noop("Tap the brake pedal to continue"), "pedal", BLUE, loader, PEDAL_RECT, nxt),
       ChecklistStep(tr_noop("Let's review. sunnypilot can:"), (
         tr_noop("Plan a driving path and assist steering via MADS."),
         tr_noop("Maintain a maximum speed on supported cars."),
-        tr_noop("Maintain a safe distance from a lead car."),
+        tr_noop("Maintain a safe distance from a lead car on supported cars."),
         tr_noop("Change lanes with driver assistance."),
       ), "check", GREEN, nxt),
       ChecklistStep(tr_noop("sunnypilot cannot:"), (
-        tr_noop("Stay engaged while the driver is distracted."),
+        tr_noop("Stop reliably for red lights and stop signs."),
         tr_noop("See other cars during a lane change."),
         tr_noop("Avoid construction barriers, cones, or pedestrians."),
         tr_noop("React to unsafe situations like close vehicle cut-ins or road hazards."),

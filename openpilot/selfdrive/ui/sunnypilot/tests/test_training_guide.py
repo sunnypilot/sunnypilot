@@ -18,9 +18,11 @@ from openpilot.common.version import (
   training_version, training_version_sp,
 )
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
+from openpilot.selfdrive.ui.layouts.training_guide import PhotoStep
 from openpilot.selfdrive.ui.mici.layouts.onboarding import OnboardingWindow as MiciOnboardingWindow
-from openpilot.selfdrive.ui.sunnypilot.layouts.training_guide import STEP_RECTS_SP, TrainingGuideSP
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import TrainingGuideSP as MiciTrainingGuideSP
+from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton
+from openpilot.selfdrive.ui.sunnypilot.layouts.training_guide import STEP_RECTS_SP, MaxSpeedStep, TrainingGuideSP
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import TrainingGuideMaxSpeedSP, TrainingGuideSP as MiciTrainingGuideSP
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 
@@ -68,6 +70,31 @@ class TestTrainingGuideSP(OpenpilotTestCase):
     returning = MiciTrainingGuideSP(lambda: None, skip_dm=True)
     self.assertEqual(len(full._steps), 8)
     self.assertEqual(len(returning._steps), 5)
+
+  def test_speed_text_matches_car(self):
+    tici = next(s for s in TrainingGuideSP()._steps if isinstance(s, MaxSpeedStep))
+    mici = TrainingGuideMaxSpeedSP(lambda: None)
+
+    def car(dashcam=False, alpha=False):
+      return SimpleNamespace(dashcamOnly=dashcam, alphaLongitudinalAvailable=alpha)
+
+    unknown, sunnypilot = "Don't expect it to stop", "It can miss them"
+    factory, alpha_off = "It won't stop for red lights", "(alpha) is off"
+    for CP, has_long, expected in (
+      (None, False, {unknown}),
+      (car(dashcam=True), False, {unknown}),
+      (car(), True, {sunnypilot}),
+      (car(alpha=True), True, {sunnypilot}),
+      (car(), False, {factory}),
+      (car(alpha=True), False, {factory, alpha_off}),
+    ):
+      with self.subTest(CP=CP, has_long=has_long), mock.patch.object(ui_state, "CP", CP), \
+           mock.patch.object(ui_state, "has_longitudinal_control", has_long), mock.patch.object(PhotoStep, "_draw"):
+        tici._draw(rl.Rectangle(0, 0, 2160, 1080))
+        tici_text = " ".join(map(str, tici._body[1]))
+        mici_text = " ".join(str(w._sub_label.text) for w in mici._scroller._items if isinstance(w, GreyBigButton) and w.is_visible)
+        for text in (tici_text, mici_text):
+          self.assertEqual({m for m in (unknown, sunnypilot, factory, alpha_off) if m in text}, expected)
 
   def test_training_version_sp_gating(self):
     params = Params()
