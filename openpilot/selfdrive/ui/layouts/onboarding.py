@@ -8,9 +8,11 @@ from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import Label
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.common.version import terms_version, training_version, terms_version_sp
+from openpilot.common.version import terms_version, training_version, terms_version_sp, training_version_sp
 
 from openpilot.selfdrive.ui.sunnypilot.layouts.onboarding import SunnylinkOnboarding
+if gui_app.sunnypilot_ui():
+  from openpilot.selfdrive.ui.sunnypilot.layouts.training_guide import TrainingGuideSP as TrainingGuide
 
 DEBUG = False
 
@@ -101,6 +103,7 @@ class OnboardingWindow(Widget):
 
     # sunnylink consent pages
     self._accepted_terms = self._accepted_terms and ui_state.params.get("HasAcceptedTermsSP") == terms_version_sp
+    self._training_done = self._training_done and ui_state.params.get("CompletedTrainingVersionSP") == training_version_sp
     self._sunnylink = SunnylinkOnboarding()
     if not self._accepted_terms:
       self._state = OnboardingState.TERMS
@@ -133,6 +136,7 @@ class OnboardingWindow(Widget):
 
   def _on_completed_training(self):
     ui_state.params.put("CompletedTrainingVersion", training_version, block=True)
+    ui_state.params.put("CompletedTrainingVersionSP", training_version_sp, block=True)
 
   def _render(self, _):
     if self._training_guide is None:

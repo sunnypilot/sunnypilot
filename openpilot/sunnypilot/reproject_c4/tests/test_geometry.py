@@ -8,13 +8,16 @@ import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.transformations.orientation import rot_from_euler
-from openpilot.sunnypilot.reproject_c4.geometry import (AR_OX_NARROW, AR_OX_WIDE_POP, OS_NARROW, OS_WIDE, fisheye_pixels_from_rays,
-                                                         fisheye_rays_from_pixels, pinhole_pixels_from_rays, pinhole_rays_from_pixels,
-                                                         rot_from_rotvec)
+from openpilot.sunnypilot.reproject_c4.geometry import (AR_OX_NARROW, AR_OX_WIDE_POP, OS_NARROW, OS_WIDE, calib_from_rotvec,
+                                                         fisheye_pixels_from_rays, fisheye_rays_from_pixels, nv12_index, pinhole_pixels_from_rays,
+                                                         pinhole_rays_from_pixels, rot_from_rotvec, sample_grid, sample_points)
+from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 
 FISHEYES = {"OS_WIDE": (OS_WIDE, (1344, 760)), "AR_OX_WIDE_POP": (AR_OX_WIDE_POP, (1928, 1208))}
 PINHOLES = {"OS_NARROW": (OS_NARROW, (1344, 760)), "AR_OX_NARROW": (AR_OX_NARROW, (1928, 1208))}
 LENS_TYPES = ((fisheye_rays_from_pixels, fisheye_pixels_from_rays, FISHEYES), (pinhole_rays_from_pixels, pinhole_pixels_from_rays, PINHOLES))
+
+AR_OX_STRIDE, AR_OX_Y_HEIGHT, _, _ = get_nv12_info(1928, 1208)
 
 
 def frame_pixels(w, h, n=101):
@@ -95,3 +98,66 @@ class TestGeometry(OpenpilotTestCase):
       u /= np.linalg.norm(u)
       self.assertAlmostEqual(u @ R @ u, np.cos(angle), places=12)
       self.assertAlmostEqual(np.cross(u, R @ u) @ v / angle, np.sin(angle), places=12)
+
+  def test_sample_points_rotation(self):
+    center = [OS_NARROW["cx"], OS_NARROW["cy"]]
+    wide_xy, narrow_xy = sample_points("narrow", center, 1.0, calib_from_rotvec([0, 0.02, 0]))
+    self.assertAlmostEqual((wide_xy[0] - AR_OX_WIDE_POP["cx"]) / AR_OX_WIDE_POP["f"] / 0.02, 1, places=3)
+    self.assertAlmostEqual(wide_xy[1], AR_OX_WIDE_POP["cy"], places=9)
+    np.testing.assert_allclose(narrow_xy, [AR_OX_NARROW["cx"], AR_OX_NARROW["cy"]], atol=1e-9, rtol=0)
+
+  def test_outputs_share_axes(self):
+    rng = np.random.default_rng(0)
+    theta, azimuth = np.radians(rng.uniform(0, 30, 200)), rng.uniform(-np.pi, np.pi, 200)
+    rays = np.stack([np.sin(theta) * np.cos(azimuth), np.sin(theta) * np.sin(azimuth), np.cos(theta)], -1)
+    calib = calib_from_rotvec([0.01, -0.02, 0.003])
+    from_narrow = sample_points("narrow", pinhole_pixels_from_rays(rays, OS_NARROW), 1.0, calib)
+    from_wide = sample_points("wide", fisheye_pixels_from_rays(rays, OS_WIDE), 1.0, calib)
+    for a, b in zip(from_narrow, from_wide, strict=True):
+      np.testing.assert_allclose(a, b, atol=1e-6, rtol=0)
+
+  def test_sample_grid_chroma(self):
+    calib = calib_from_rotvec([0.01, -0.02, 0.003])
+    xs, ys = np.meshgrid(np.arange(1, 1344, 2), np.arange(1, 760, 2))
+    for cam in ("wide", "narrow"):
+      with self.subTest(cam):
+        np.testing.assert_array_equal(sample_grid(cam, 2, 1, 1.0, calib), sample_points(cam, [[[0.5, 0.5], [1.5, 0.5]]], 1.0, calib))
+        for half, full in zip(sample_grid(cam, 672, 380, 0.5, calib), sample_points(cam, np.stack([xs, ys], -1), 1.0, calib), strict=True):
+          seen = full[..., 0] != -1
+          np.testing.assert_array_equal(half[..., 0] != -1, seen)
+          np.testing.assert_allclose(half[seen], full[seen] / 2, atol=1e-12, rtol=0)
+
+  def test_wide_edge(self):
+    theta, azimuth = np.radians([91, 93]), np.radians(25)
+    rays = np.stack([np.sin(theta) * np.cos(azimuth), np.sin(theta) * np.sin(azimuth), np.cos(theta)], -1)
+    rotvec = [0.05, -0.05, 0]
+    in_narrow = rays @ rot_from_rotvec(rotvec)
+    wide_xy, narrow_xy = sample_points("wide", fisheye_pixels_from_rays(in_narrow, OS_WIDE), 1.0, calib_from_rotvec(rotvec))
+    _, in_frame = nv12_index(fisheye_pixels_from_rays(rays, AR_OX_WIDE_POP), 1928, 1208, AR_OX_STRIDE, AR_OX_STRIDE * AR_OX_Y_HEIGHT, False)
+    self.assertTrue(in_frame.all())
+    self.assertTrue((wide_xy[0] != -1).all())
+    np.testing.assert_array_equal(wide_xy[1], -1)
+    np.testing.assert_array_equal(narrow_xy, -1)
+
+  def test_narrow_fold(self):
+    theta = np.radians([43, 45, 150])
+    rays = np.stack([np.sin(theta), np.zeros(3), np.cos(theta)], -1)
+    _, narrow_xy = sample_points("wide", fisheye_pixels_from_rays(rays, OS_WIDE), 1.0, calib_from_rotvec([0, 0, 0]))
+    np.testing.assert_array_equal((narrow_xy != -1).all(-1), [True, False, False])
+
+  def test_nv12_index(self):
+    stride, uv_offset = 8, 8 * 4
+    idx, valid = nv12_index(np.array([[0.5, 0.5], [5.9, 3.1], [2.2, 1.7]]), 6, 4, stride, uv_offset, False)
+    np.testing.assert_array_equal(idx, [0, 3 * 8 + 5, 1 * 8 + 2])
+    self.assertTrue(valid.all())
+    idx, valid = nv12_index(np.array([[0.5, 0.5], [2.9, 1.1]]), 6, 4, stride, uv_offset, True)
+    np.testing.assert_array_equal(idx, [uv_offset, uv_offset + 1 * 8 + 2 * 2])
+    self.assertTrue(valid.all())
+
+    outside = np.array([[-0.1, 1], [6.1, 1], [1, 4.1], [-1, -1], [3e18, 1], [1e30, 1], [np.nan, 1], [np.inf, 1], [1, -np.inf]])
+    idx, valid = nv12_index(outside, 6, 4, stride, uv_offset, False)
+    self.assertFalse(valid.any())
+    self.assertTrue(((idx >= 0) & (idx < uv_offset) & (idx % stride < 6)).all())
+    idx, valid = nv12_index(np.array([[3.1, 0.5], [0.5, 2.1]]), 6, 4, stride, uv_offset, True)
+    self.assertFalse(valid.any())
+    self.assertTrue(((idx >= uv_offset) & (idx < uv_offset + 2 * stride) & (idx % stride < 6)).all())

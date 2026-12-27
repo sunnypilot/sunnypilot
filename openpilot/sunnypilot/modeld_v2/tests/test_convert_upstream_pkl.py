@@ -111,7 +111,7 @@ class TestConvertUpstreamPkl(OpenpilotTestCase):
     dump_pickle({"run": self.jit(), "input_specs": self.input_specs, "output_specs": self.output_specs, "metadata": {"name": "tiny"}}, pkl)
 
     artifact = load_pickle(pkl, out_of_band=True)
-    artifact["run"].captured._linear = convert_upstream_pkl.lower_and_compile(artifact["run"].captured._linear)
+    convert_upstream_pkl.retarget(artifact["run"])
     self.assert_matches_eager(PlainJit(*self.convert(artifact["run"])), 5)
 
     with mock.patch.object(sys, "argv", ["convert_upstream_pkl", pkl, out]):
