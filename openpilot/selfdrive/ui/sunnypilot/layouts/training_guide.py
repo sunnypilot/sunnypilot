@@ -56,7 +56,7 @@ SPEED_CONTROL_TEXT = {
 class MaxSpeedStep(PhotoStep):
   def _draw(self, rect: rl.Rectangle):
     self._body = (
-      tr_noop("Press + or - on your cruise control inputs to adjust the max speed shown in the upper left corner."),
+      tr_noop("Set your speed with your cruise control buttons. It shows as MAX in the upper left corner."),
       SPEED_CONTROL_TEXT[ui_state.speed_control],
     )
     super()._draw(rect)
@@ -206,7 +206,10 @@ class TrainingGuideSP(Widget):
         ),
       ), TEAL, nxt),
       PhotoStep("engage", tr_noop("Engage sunnypilot"), (
-        tr_noop("On most cars, turn on Main Cruise or press LKAS/LFA to start steering, then press “SET” to also engage speed control."),
+        (
+          tr_noop("Press “SET” to start steering and speed control together."),
+          tr_noop("On some cars, turning on cruise control or pressing the lane-keep button starts steering only."),
+        ),
         tr_noop("Screen borders show active controls: green for both, cyan for steering only, and purple for speed only."),
       ), tr_noop("Tap “SET” in the image to continue"), "set", TEAL, loader, SET_RECT, nxt),
       MadsStatusStep("engage", tr_noop("MADS Steering"), (
@@ -227,7 +230,7 @@ class TrainingGuideSP(Widget):
         ),
       ), tr_noop("Tap the alert to continue"), "alert", TEAL, loader, ALERT_RECT, nxt, draw_distracted_screen),
       dm_record,
-      MaxSpeedStep("max_speed", tr_noop("Adjust the Max Speed"), (), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
+      MaxSpeedStep("max_speed", tr_noop("Set Your Speed"), (), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
       SectionStep(3, tr_noop("How to change lanes with sunnypilot"), (
         (
           tr_noop("If you are traveling above 20 mph (32 km/h) with steering active, sunnypilot can perform a lane change."),

@@ -68,8 +68,9 @@ class TrainingGuideEngageSP(NavScroller):
     self._scroller.add_widgets([
       GreyBigButton("engaging\nsunnypilot", "scroll to continue",
                     gui_app.texture("icons_mici/wheel.png", 64, 64)),
-      GreyBigButton("", "Engage sunnypilot with your cruise and LKAS buttons.",
+      GreyBigButton("", "Engage sunnypilot with your cruise control buttons.",
                     gui_app.texture("icons_mici/offroad_alerts/green_wheel.png", 64, 64)),
+      GreyBigButton("", "On some cars, the lane-keep button turns on steering only."),
       GreyBigButton("", "While engaged, you can override the accelerator, brake, and steering at any time."),
       GreyBigButton("", "Pressing the brake or cancel button disengages speed control."),
       GreyBigButton("", "See your car's manual for info and limits that may apply."),
@@ -121,7 +122,7 @@ class TrainingGuideMaxSpeedSP(NavScroller):
       GreyBigButton("speed control", "scroll to continue",
                     gui_app.texture("icons_mici/longitudinal/speed_dial.png", 75, 64)),
       speed_card("On certain supported cars, sunnypilot controls your speed.", SpeedControl.SUNNYPILOT),
-      speed_card("sunnypilot uses your set speed as a maximum, not a target speed to drive.", SpeedControl.SUNNYPILOT),
+      speed_card("MAX on the screen is the fastest sunnypilot will drive, not a target.", SpeedControl.SUNNYPILOT),
       speed_card("It can slow for curves, stop for stop signs, stop for red lights, and more.", SpeedControl.SUNNYPILOT),
       speed_card("It can miss them. Be ready to brake.", SpeedControl.SUNNYPILOT),
       speed_card("Your car's factory cruise control manages speed.", *factory),
@@ -129,7 +130,7 @@ class TrainingGuideMaxSpeedSP(NavScroller):
       speed_card("sunnypilot speed control (alpha) is off. Turning it on may disable AEB.", SpeedControl.FACTORY_ALPHA_AVAILABLE),
       speed_card("Speed control depends on your car.", SpeedControl.UNKNOWN),
       speed_card("Don't expect it to stop for red lights or stop signs.", SpeedControl.UNKNOWN),
-      GreyBigButton("", "Adjust the max speed using your cruise control buttons."),
+      GreyBigButton("", "Set your speed with your cruise control buttons."),
       continue_button,
     ])
 
