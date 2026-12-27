@@ -12,13 +12,13 @@ from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton, BigPillButton
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.common.version import terms_version, training_version, terms_version_sp
+from openpilot.common.version import terms_version, training_version, terms_version_sp, training_version_sp
 from openpilot.common.version import sunnylink_consent_version, sunnylink_consent_declined
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
 from openpilot.selfdrive.ui.mici.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import BaseCabinCameraDialog
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import SunnylinkConsentPage
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import SunnylinkConsentPage, TrainingGuideSP
 
 
 class DriverCameraSetupDialog(BaseCabinCameraDialog):
@@ -390,7 +390,8 @@ class OnboardingWindow(Widget):
     self._completed_callback = completed_callback
     self._accepted_terms: bool = (ui_state.params.get("HasAcceptedTerms") == terms_version and
                                   ui_state.params.get("HasAcceptedTermsSP") == terms_version_sp)
-    self._training_done: bool = ui_state.params.get("CompletedTrainingVersion") == training_version
+    self._training_done: bool = (ui_state.params.get("CompletedTrainingVersion") == training_version and
+                                 ui_state.params.get("CompletedTrainingVersionSP") == training_version_sp)
     self._sunnylink_consent_done: bool = ui_state.params.get("CompletedSunnylinkConsentVersion") in {
       sunnylink_consent_version, sunnylink_consent_declined
     }
@@ -408,7 +409,8 @@ class OnboardingWindow(Widget):
 
     # the driver monitoring setup didn't change, so skip it if any previous version of the guide was completed
     skip_dm = ui_state.params.get("CompletedTrainingVersion") not in (None, "0")
-    self._training_guide = TrainingGuide(completed_callback=self._on_completed_training, skip_dm=skip_dm)
+    guide_cls = TrainingGuideSP if gui_app.sunnypilot_ui() else TrainingGuide
+    self._training_guide = guide_cls(completed_callback=self._on_completed_training, skip_dm=skip_dm)
     self._training_guide.set_enabled(lambda: self.enabled)  # for nav stack
 
     self._needs_initial_push = False
@@ -467,6 +469,7 @@ class OnboardingWindow(Widget):
 
   def _on_completed_training(self):
     ui_state.params.put("CompletedTrainingVersion", training_version, block=True)
+    ui_state.params.put("CompletedTrainingVersionSP", training_version_sp, block=True)
     self._training_done = True
     self.close()
 

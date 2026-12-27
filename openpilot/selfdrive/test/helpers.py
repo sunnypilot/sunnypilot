@@ -9,7 +9,7 @@ from functools import wraps
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.system.manager.process_config import managed_processes
-from openpilot.common.version import training_version, terms_version
+from openpilot.common.version import training_version, terms_version, training_version_sp, terms_version_sp
 
 
 def set_params_enabled():
@@ -18,7 +18,9 @@ def set_params_enabled():
 
   params = Params()
   params.put("HasAcceptedTerms", terms_version, block=True)
+  params.put("HasAcceptedTermsSP", terms_version_sp, block=True)
   params.put("CompletedTrainingVersion", training_version, block=True)
+  params.put("CompletedTrainingVersionSP", training_version_sp, block=True)
   params.put_bool("OpenpilotEnabledToggle", True, block=True)
 
   # valid calib
