@@ -94,6 +94,7 @@ sunnypilot Version 2026.003.000 (2026-12-27)
   * modeld_v2: Convert different JIT idx formats by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2215
   * modeld_v2: clear turn desire on chestnut GPU by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2217
   * chestnut: point release alert to staging-chestnut by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2219
+  * ui: add sunnypilot training guides by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2224
 * What's Changed (sunnypilot/opendbc)
   * Honda: Update Clarity specs by @roenthomas in https://github.com/sunnypilot/opendbc/pull/339
   * Nissan: fix DBC offset for cluster speed signal by @Sathans in https://github.com/sunnypilot/opendbc/pull/444
