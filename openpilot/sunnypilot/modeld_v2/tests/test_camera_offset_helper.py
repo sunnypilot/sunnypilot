@@ -33,11 +33,16 @@ class TestCameraOffset(OpenpilotTestCase):
       def get(self, key, return_default=False): return self.v
       def put(self, key, v): self.v = v
 
-    for stored, used in ((0.2, 0.2), (-0.35, -0.35), (4.0, 0.0), (-35.0, 0.0), (float('nan'), 0.0), (None, 0.0)):
+    for stored, used in ((4.0, 0.0), (0.2, 0.2), (-0.35, -0.35), (-35.0, 0.0), (float('nan'), 0.0), (None, 0.0)):
       params = Params(stored)
       self.camera_offset.load_offset(params)
       assert self.camera_offset.camera_offset == used
       assert params.v == (stored if used == stored else 0.0)
+    assert self.camera_offset.actual_camera_offset == 0.0
+
+    helper = CameraOffsetHelper()
+    helper.load_offset(Params(0.2))
+    assert helper.actual_camera_offset == 0.2
 
   def test_smoothing(self):
     self.camera_offset.set_offset(0.2)

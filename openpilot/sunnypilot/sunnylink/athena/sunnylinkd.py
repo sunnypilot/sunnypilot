@@ -11,8 +11,11 @@ import base64
 import errno
 import gzip
 import json
+import math
+import multiprocessing
 import os
 import ssl
+import sys
 import threading
 import time
 
@@ -22,8 +25,8 @@ from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.athena.athenad import ws_send, jsonrpc_handler, \
-  recv_queue, UploadQueueCache, upload_queue, cur_upload_items, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
+from openpilot.system.athena.athenad import ws_send, jsonrpc_handler, die_with_parent, fork, get_route_source, \
+  recv_queue, UploadQueueCache, upload_queue, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
 from websocket import (ABNF, WebSocket, WebSocketException, WebSocketTimeoutException,
                        create_connection, WebSocketConnectionClosedException)
 
@@ -46,7 +49,8 @@ HANDLER_THREADS = int(os.getenv('HANDLER_THREADS', "4"))
 LOCAL_PORT_WHITELIST = {8022}
 SUNNYLINK_LOG_ATTR_NAME = "user.sunny.upload"
 SUNNYLINK_RECONNECT_TIMEOUT_S = 70  # FYI changing this will also would require a change on sidebar.cc
-DISALLOW_LOG_UPLOAD = threading.Event()
+# set by an RPC inside a session process, read by the next session after a reconnect
+DISALLOW_LOG_UPLOAD = multiprocessing.get_context("fork").Event()
 
 params = Params()
 
@@ -84,6 +88,7 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
             ]
 
   for thread in threads:
+    thread.daemon = True
     thread.start()
   try:
     while not end_event.wait(0.1):
@@ -112,10 +117,6 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
   finally:
     end_event.set()
     comma_prime_cellular_end_event.set()
-    for thread in threads:
-      cloudlog.debug(f"sunnylinkd athena.joining {thread.name}")
-      thread.join()
-      cloudlog.debug(f"sunnylinkd athena.joined {thread.name}")
 
 
 def ws_recv(ws: WebSocket, end_event: threading.Event) -> None:
@@ -273,7 +274,37 @@ def startLocalProxy(global_end_event: threading.Event, remote_ws_uri: str, local
   return start_local_proxy_shim(global_end_event, local_port, ws)
 
 
+def run_session(ws_uri: str, retries: int) -> None:
+  # each connection gets a fresh process, as in athenad: killing it on a network change drops all of its sockets and threads at once
+  die_with_parent()
+  start = time.monotonic()
+  try:
+    cloudlog.event("sunnylinkd.main.connecting_ws", ws_uri=ws_uri, retries=retries)
+    ws = create_connection(
+      ws_uri,
+      header={"Authorization": f"Bearer {SunnylinkApi(params.get('SunnylinkDongleId')).get_token()}"},
+      enable_multithread=True,
+      sslopt={"cert_reqs": ssl.CERT_NONE if "localhost" in ws_uri else ssl.CERT_REQUIRED},
+      timeout=SUNNYLINK_RECONNECT_TIMEOUT_S,
+    )
+    cloudlog.event("sunnylinkd.main.connected_ws", ws_uri=ws_uri, retries=retries, duration=time.monotonic() - start)
+    UploadQueueCache.initialize(upload_queue)
+    handle_long_poll(ws, None)
+  except Exception as e:
+    if isinstance(e, (ConnectionError, TimeoutError, WebSocketException)):
+      cloudlog.warning(f"sunnylinkd.main.{type(e).__name__}")
+    elif isinstance(e, OSError):
+      name = errno.errorcode.get(e.errno or -1, "UNKNOWN")
+      msg = f"sunnylinkd.main.OSError.{name} ({e.errno})"
+      is_expected_error = e.errno in (errno.ENETDOWN, errno.ENETRESET, errno.ENETUNREACH)
+      cloudlog.warning(msg) if is_expected_error else cloudlog.exception(msg)
+    else:
+      cloudlog.exception("sunnylinkd.main.exception")
+    sys.exit(1)
+
+
 def main(exit_event: threading.Event | None = None):
+  exit_event = exit_event or threading.Event()
   try:
     set_core_affinity([0, 1, 2, 3])
   except Exception:
@@ -283,53 +314,29 @@ def main(exit_event: threading.Event | None = None):
     cloudlog.info("Waiting for sunnylink registration to complete")
     time.sleep(10)
 
-  sunnylink_dongle_id = params.get("SunnylinkDongleId")
-  sunnylink_api = SunnylinkApi(sunnylink_dongle_id)
-  UploadQueueCache.initialize(upload_queue)
-
   update_car_list_param()
 
-  ws_uri = f"{SUNNYLINK_ATHENA_HOST}"
-  conn_start = None
+  # this process only supervises, it has no threads so forking is safe
+  session = route_source = None
   conn_retries = 0
-  while (exit_event is None or not exit_event.is_set()) and sunnylink_ready(params):
-    try:
-      if conn_start is None:
-        conn_start = time.monotonic()
+  try:
+    while not exit_event.is_set() and sunnylink_ready(params):
+      if (new_source := get_route_source()) != route_source:
+        route_source, conn_retries = new_source, 0
 
-      cloudlog.event("sunnylinkd.main.connecting_ws", ws_uri=ws_uri, retries=conn_retries)
-      ws = create_connection(
-        ws_uri,
-        header={"Authorization": f"Bearer {sunnylink_api.get_token()}"},
-        enable_multithread=True,
-        sslopt={"cert_reqs": ssl.CERT_NONE if "localhost" in ws_uri else ssl.CERT_REQUIRED},
-        timeout=SUNNYLINK_RECONNECT_TIMEOUT_S,
-      )
-      cloudlog.event("sunnylinkd.main.connected_ws", ws_uri=ws_uri, retries=conn_retries,
-                     duration=time.monotonic() - conn_start)
-      conn_start = None
-
-      conn_retries = 0
-      cur_upload_items.clear()
-
-      handle_long_poll(ws, exit_event)
-    except (KeyboardInterrupt, SystemExit):
-      break
-    except Exception as e:
-      conn_retries += 1
-      params.remove("LastSunnylinkPingTime")
-
-      if isinstance(e, (ConnectionError, TimeoutError, WebSocketException)):
-        cloudlog.warning(f"sunnylinkd.main.{type(e).__name__}")
-      elif isinstance(e, OSError):
-        name = errno.errorcode.get(e.errno or -1, "UNKNOWN")
-        msg = f"sunnylinkd.main.OSError.{name} ({e.errno})"
-        is_expected_error = e.errno in (errno.ENETDOWN, errno.ENETRESET, errno.ENETUNREACH)
-        cloudlog.warning(msg) if is_expected_error else cloudlog.exception(msg)
-      else:
-        cloudlog.exception("sunnylinkd.main.exception")
-
-    time.sleep(backoff(conn_retries))
+      session, started = fork(run_session, SUNNYLINK_ATHENA_HOST, conn_retries), time.monotonic()
+      retry_at = math.inf
+      while time.monotonic() < retry_at and get_route_source() == route_source and not exit_event.wait(0.1):
+        if retry_at == math.inf and not session.is_alive():
+          conn_retries = 0 if session.exitcode == 0 and time.monotonic() - started > 10 else conn_retries + 1
+          if conn_retries:
+            params.remove("LastSunnylinkPingTime")
+          retry_at = time.monotonic() + backoff(conn_retries)
+      session.kill()
+      session.join()
+  finally:
+    if session is not None:
+      session.kill()
 
   if not sunnylink_ready(params):
     cloudlog.debug("Reached end of sunnylinkd.main while sunnylink is not ready. Waiting 60s before retrying")

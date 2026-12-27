@@ -58,3 +58,10 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
     assert len(self.saved_params) == 1
     assert self.saved_params[0][0] == "SpeedLimitOffset"
     assert self.saved_params[0][1] == "10"
+
+  def test_toggleLogUpload_survives_session_process(self):
+    sunnylinkd.DISALLOW_LOG_UPLOAD.clear()
+    session = sunnylinkd.fork(sunnylinkd.toggleLogUpload, False)
+    session.join()
+    assert sunnylinkd.DISALLOW_LOG_UPLOAD.is_set()
+    sunnylinkd.DISALLOW_LOG_UPLOAD.clear()

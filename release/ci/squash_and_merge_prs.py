@@ -96,7 +96,8 @@ def validate_pr(pr):
         check_state = check.get('state', '')
 
         # Skip our own check and any skipped checks
-        if check_name == 'reset-and-squash' or check_state == 'SKIPPED':
+        # build macOS is not checked: GitHub's macOS arm64 runners are often unavailable, which cancels it unrun
+        if check_name in ('reset-and-squash', 'build macOS') or check_state == 'SKIPPED':
           continue
 
         # If any other check is not successful, the PR is not valid
