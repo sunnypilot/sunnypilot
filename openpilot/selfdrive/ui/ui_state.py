@@ -18,6 +18,7 @@ from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 
 from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP, DeviceSP
+from openpilot.sunnypilot.common.dev_training import has_completed_dev_training
 
 BACKLIGHT_OFFROAD = 65 if HARDWARE.get_device_type() == "mici" else 50
 BACKLIGHT_MIN = 30  # the lowest backlight the display shows properly
@@ -262,7 +263,7 @@ class UIState(UIStateSP):
     if CP_bytes is not None:
       self.CP = messaging.log_from_bytes(CP_bytes, car.CarParams)
       if self.CP.alphaLongitudinalAvailable:
-        self.has_longitudinal_control = self.params.get_bool("AlphaLongitudinalEnabled")
+        self.has_longitudinal_control = self.params.get_bool("AlphaLongitudinalEnabled") and has_completed_dev_training(self.params)
       else:
         self.has_longitudinal_control = self.CP.openpilotLongitudinalControl
 

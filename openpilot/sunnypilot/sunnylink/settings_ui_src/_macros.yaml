@@ -67,3 +67,7 @@ macros:
   # Gate for custom model features based on active source.
   custom_model:
     - { type: capability, field: custom_model_active, equals: true }
+
+  # Gate for safety-sensitive Developer Options features (enforced on enablement, not visibility).
+  dev_training:
+    - { type: capability, field: dev_training_completed, equals: true }
