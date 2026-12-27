@@ -194,7 +194,9 @@ class Params:
       for i in range(params_keys_size(self.p)):
         keys.append(_copy_string(params_key_at(self.p, i)))
       return keys
-    max_keys = 1024
+    max_keys = params_keys_size(self.p)
+    if max_keys == 0:
+      return []
     buf = (ParamsBuffer * max_keys)()
     count = params_keys_by_flag(self.p, int(flag), buf, max_keys)
     return [_copy_string(buf[i]) for i in range(min(count, max_keys))]
