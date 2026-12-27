@@ -6,10 +6,13 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.cereal import log
 
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 
 
+# Minimum speed for automatic (nudgeless/timed) lane changes; below this, nudge-only applies
+AUTO_LANE_CHANGE_MIN_SPEED = 35.0 * CV.MPH_TO_MS
 
 
 class AutoLaneChangeMode:
@@ -90,13 +93,17 @@ class AutoLaneChangeController:
       else:
         self.lane_change_wait_timer = min(self.lane_change_wait_timer, self.lane_change_delay + EDGE_DELAY)
 
-  def update_allowed(self) -> bool:
+  def update_allowed(self, v_ego: float = 100.0) -> bool:
     # Auto lane change allowed if:
     # 1. A valid delay is set (non-zero)
-    # 2. Brake wasn't previously pressed
-    # 3. We've waited long enough
+    # 2. Speed is at or above AUTO_LANE_CHANGE_MIN_SPEED (35 mph)
+    # 3. Brake wasn't previously pressed
+    # 4. We've waited long enough
 
     if self.lane_change_set_timer in (AutoLaneChangeMode.OFF, AutoLaneChangeMode.NUDGE):
+      return False
+
+    if v_ego < AUTO_LANE_CHANGE_MIN_SPEED:
       return False
 
     if self.prev_brake_pressed:
@@ -108,13 +115,13 @@ class AutoLaneChangeController:
     return bool(self.lane_change_wait_timer > self.lane_change_delay)
 
   def update_lane_change(self, blindspot_detected: bool, edge_detected: bool, brake_pressed: bool,
-                         torque_applied: bool = False) -> None:
+                         torque_applied: bool = False, v_ego: float = 100.0) -> None:
     if brake_pressed and not self.prev_brake_pressed:
       self.prev_brake_pressed = brake_pressed
 
     self.update_lane_change_timers(blindspot_detected, edge_detected)
 
-    self.auto_lane_change_allowed = self.update_allowed()
+    self.auto_lane_change_allowed = self.update_allowed(v_ego)
 
     # BSM always blocks. Edge blocks auto mode but nudge can override.
     if blindspot_detected:
