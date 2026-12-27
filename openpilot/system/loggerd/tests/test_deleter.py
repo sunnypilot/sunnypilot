@@ -1,5 +1,6 @@
 from collections import namedtuple
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from collections.abc import Sequence
 from unittest import mock
 
@@ -63,6 +64,27 @@ class TestDeleter(UploaderTestCase):
       self.make_file_with_data("boot", self.seg_format[:-4]),
       self.make_file_with_data("crash", self.seg_format2[:-4]),
     ])
+
+  def test_external_cleanup_order(self):
+    # Drive one real cleanup pass, with both filesystems reporting low free space.
+    for locked in (False, True):
+      with self.subTest(locked=locked), TemporaryDirectory() as root:
+        incoming = self.make_file_with_data(self.seg_format2.format(0), self.f_type)
+        first = 1 if locked else 2
+        for i in (first, 10):
+          (Path(root) / self.seg_format.format(i)).mkdir()
+        if locked:
+          (Path(root) / self.seg_format.format(first) / "rlog.lock").touch()
+
+        exit_event = mock.Mock()
+        exit_event.is_set.side_effect = [False, True]
+        with (mock.patch.object(deleter.Paths, "log_root_external", return_value=root),
+              mock.patch.object(Path, "is_mount", return_value=True)):
+          deleter.deleter_thread(exit_event)
+
+        kept = self.seg_format.format(first if locked else 10)
+        assert {p.name for p in Path(root).iterdir()} == {kept, incoming.parent.name}
+        assert (Path(root) / incoming.parent.name / incoming.name).is_file()
 
   def test_no_delete_when_available_space(self):
     f_path = self.make_file_with_data(self.seg_dir, self.f_type)

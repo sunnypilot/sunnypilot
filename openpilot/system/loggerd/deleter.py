@@ -96,10 +96,12 @@ def deleter_thread(exit_event: threading.Event):
           if out_of_percent_external or out_of_bytes_external:
             dirs_external = listdir_by_creation(Paths.log_root_external())
 
-            # remove the earliest external directory we can
-            for delete_dir_external in sorted(dirs_external):
+            # listdir_by_creation already orders segment numbers numerically.
+            for delete_dir_external in dirs_external:
               delete_path_external = os.path.join(Paths.log_root_external(), delete_dir_external)
               try:
+                if any(name.endswith(".lock") for name in os.listdir(delete_path_external)):
+                  continue
                 cloudlog.warning(f"deleting {delete_path_external}")
                 shutil.rmtree(delete_path_external)
                 break
