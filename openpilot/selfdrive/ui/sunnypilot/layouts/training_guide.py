@@ -16,7 +16,6 @@ from openpilot.selfdrive.ui.layouts.training_guide import (
   _font, _shade, _wrap, draw_distracted_screen, draw_paragraphs,
 )
 from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS
-from openpilot.selfdrive.ui.sunnypilot.ui_state import SpeedControl
 from openpilot.selfdrive.ui.ui_state import UIStatus, ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -30,36 +29,6 @@ STEP_RECTS_SP = [
   DRIVER_RECT, ALERT_RECT, DM_NO_RECT, MAX_SPEED_RECT, NEXT_RECT, WHEEL_RECT, NEXT_RECT,
   NEXT_RECT, PEDAL_RECT, NEXT_RECT, NEXT_RECT, FINISH_RECT,
 ]
-
-
-FACTORY_SPEED = (
-  tr_noop("Your car's factory cruise control manages speed."),
-  tr_noop("It won't stop for red lights or stop signs."),
-)
-SPEED_CONTROL_TEXT = {
-  SpeedControl.UNKNOWN: (
-    tr_noop("Speed control depends on your car."),
-    tr_noop("Don't expect it to stop for red lights or stop signs."),
-  ),
-  SpeedControl.SUNNYPILOT: (
-    tr_noop("When sunnypilot controls speed, this is a maximum, not a target speed. sunnypilot may slow for curves, red lights, and stop signs."),
-    tr_noop("It can miss them. Be ready to brake."),
-  ),
-  SpeedControl.FACTORY: FACTORY_SPEED,
-  SpeedControl.FACTORY_ALPHA_AVAILABLE: (
-    *FACTORY_SPEED,
-    tr_noop("sunnypilot speed control (alpha) is off. Turning it on may disable AEB."),
-  ),
-}
-
-
-class MaxSpeedStep(PhotoStep):
-  def _draw(self, rect: rl.Rectangle):
-    self._body = (
-      tr_noop("Set your speed with your cruise control buttons. It shows as MAX in the upper left corner."),
-      SPEED_CONTROL_TEXT[ui_state.speed_control],
-    )
-    super()._draw(rect)
 
 
 class MadsStatusStep(Step):
@@ -230,7 +199,16 @@ class TrainingGuideSP(Widget):
         ),
       ), tr_noop("Tap the alert to continue"), "alert", TEAL, loader, ALERT_RECT, nxt, draw_distracted_screen),
       dm_record,
-      MaxSpeedStep("max_speed", tr_noop("Set Your Speed"), (), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
+      PhotoStep("max_speed", tr_noop("Speed Control"), (
+        (
+          tr_noop("If you see a triangle under the car ahead, sunnypilot manages speed."),
+          tr_noop("It may slow for red lights and stop signs, but it may not stop."),
+        ),
+        (
+          tr_noop("If you never see one, your car's own cruise control manages speed."),
+          tr_noop("It won't stop for them. Always be ready to brake."),
+        ),
+      ), tr_noop("Tap the max speed to continue"), "max_speed", TEAL, loader, MAX_SPEED_RECT, nxt),
       SectionStep(3, tr_noop("How to change lanes with sunnypilot"), (
         (
           tr_noop("If you are traveling above 20 mph (32 km/h) with steering active, sunnypilot can perform a lane change."),

@@ -8,7 +8,6 @@ from collections.abc import Callable
 
 from openpilot.selfdrive.ui.mici.widgets.button import BigPillButton, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
-from openpilot.selfdrive.ui.sunnypilot.ui_state import SpeedControl
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
@@ -111,25 +110,16 @@ class TrainingGuideMaxSpeedSP(NavScroller):
     continue_button = BigPillButton("next")
     continue_button.set_click_callback(continue_callback)
 
-    def speed_card(text: str, *shown_for: SpeedControl) -> GreyBigButton:
-      card = GreyBigButton("", text)
-      card.set_visible(lambda: ui_state.speed_control in shown_for)
-      return card
-
-    factory = (SpeedControl.FACTORY, SpeedControl.FACTORY_ALPHA_AVAILABLE)
-
     self._scroller.add_widgets([
       GreyBigButton("speed control", "scroll to continue",
                     gui_app.texture("icons_mici/longitudinal/speed_dial.png", 75, 64)),
-      speed_card("On certain supported cars, sunnypilot controls your speed.", SpeedControl.SUNNYPILOT),
-      speed_card("MAX on the screen is the fastest sunnypilot will drive, not a target.", SpeedControl.SUNNYPILOT),
-      speed_card("It can slow for curves, stop for stop signs, stop for red lights, and more.", SpeedControl.SUNNYPILOT),
-      speed_card("It can miss them. Be ready to brake.", SpeedControl.SUNNYPILOT),
-      speed_card("Your car's factory cruise control manages speed.", *factory),
-      speed_card("It won't stop for red lights or stop signs.", *factory),
-      speed_card("sunnypilot speed control (alpha) is off. Turning it on may disable AEB.", SpeedControl.FACTORY_ALPHA_AVAILABLE),
-      speed_card("Speed control depends on your car.", SpeedControl.UNKNOWN),
-      speed_card("Don't expect it to stop for red lights or stop signs.", SpeedControl.UNKNOWN),
+      GreyBigButton("", "Look at the left side of the driving screen."),
+      GreyBigButton("", "If you see a speed dial, your car's own cruise control manages speed.",
+                    gui_app.texture("icons_mici/longitudinal/speed_dial.png", 75, 64)),
+      GreyBigButton("", "It won't stop for red lights or stop signs."),
+      GreyBigButton("", "If you see a car with bars, sunnypilot manages speed.",
+                    gui_app.texture("icons_mici/longitudinal/car.png", 64, 50)),
+      GreyBigButton("", "It may slow for red lights and stop signs, but it may not stop. Always be ready to brake."),
       GreyBigButton("", "Set your speed with your cruise control buttons."),
       continue_button,
     ])

@@ -29,13 +29,6 @@ class OnroadTimerStatus(Enum):
   RESUME = 2
 
 
-class SpeedControl(Enum):
-  UNKNOWN = 0
-  SUNNYPILOT = 1
-  FACTORY = 2
-  FACTORY_ALPHA_AVAILABLE = 3
-
-
 class UIStateSP:
   CP: "car.CarParams | None"
   has_longitudinal_control: bool
@@ -116,15 +109,6 @@ class UIStateSP:
         self.onroad_brightness_timer = 15 * gui_app.target_fps
       else:
         self.onroad_brightness_timer = self.onroad_brightness_timer_param * gui_app.target_fps
-
-  @property
-  def speed_control(self) -> SpeedControl:
-    CP = self.CP
-    if CP is None or CP.dashcamOnly:
-      return SpeedControl.UNKNOWN
-    if self.has_longitudinal_control:
-      return SpeedControl.SUNNYPILOT
-    return SpeedControl.FACTORY_ALPHA_AVAILABLE if CP.alphaLongitudinalAvailable else SpeedControl.FACTORY
 
   @property
   def onroad_brightness_timer_expired(self) -> bool:
