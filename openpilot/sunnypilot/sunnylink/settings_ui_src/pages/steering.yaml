@@ -253,6 +253,21 @@ sections:
       label: 2 seconds
     - value: 5
       label: 3 seconds
+  - key: AutoLaneChangeMinSpeed
+    widget: option
+    title: Auto Lane Change Min Speed
+    description: Minimum speed required for automatic lane changes. Below this speed, a steering wheel nudge is required.
+    min: 15
+    max: 60
+    step: 1
+    unit:
+      metric: km/h
+      imperial: mph
+    enablement:
+    - type: param_compare
+      key: AutoLaneChangeTimer
+      op: '>'
+      value: 0
   - key: RoadEdgeLaneChangeEnabled
     widget: toggle
     title: 'Block Lane Change: Road Edge Detection'

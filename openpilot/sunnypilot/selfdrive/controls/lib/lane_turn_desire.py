@@ -4,8 +4,6 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import json
-import os
 from openpilot.cereal import custom
 
 from openpilot.common.constants import CV
@@ -14,38 +12,33 @@ from openpilot.common.realtime import DT_MDL
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
-CONFIG_PATH = "/data/lane_turn_config.json"
-DEFAULT_CONFIG = {
-  "max_speed_mph": 25.0,      # Overrides the 20 mph sunnylink cap
-  "delay_sec": 2.0,           # 0.5 to 5.0 seconds (0.5s increments)
-  "start_below_speed": True,  # True = start timer below 25 mph; False = start on blinker on
-}
 
-
-def load_lane_turn_config() -> dict:
-  cfg = DEFAULT_CONFIG.copy()
-  if os.path.exists(CONFIG_PATH):
-    try:
-      with open(CONFIG_PATH, "r") as f:
-        data = json.load(f)
-      if isinstance(data, dict):
-        cfg.update(data)
-    except Exception:
-      pass
-  # Clamp delay to 0.5–5.0s in 0.5s increments
-  delay = round(float(cfg.get("delay_sec", 2.0)) * 2.0) / 2.0
-  cfg["delay_sec"] = max(0.5, min(5.0, delay))
-  cfg["max_speed_mph"] = float(cfg.get("max_speed_mph", 25.0))
-  cfg["start_below_speed"] = bool(cfg.get("start_below_speed", True))
-  return cfg
-
-
-def save_lane_turn_config(cfg: dict) -> None:
+def load_lane_turn_config(params: Params | None = None) -> dict:
+  p = params or Params()
   try:
-    with open(CONFIG_PATH, "w") as f:
-      json.dump(cfg, f, indent=2)
-  except OSError:
-    pass
+    max_speed = float(p.get("LaneTurnValue", return_default=True))
+  except (TypeError, ValueError):
+    max_speed = 19.0
+  try:
+    delay = float(p.get("LaneTurnDelay", return_default=True))
+  except (TypeError, ValueError):
+    delay = 2.0
+  delay = max(0.5, min(5.0, round(delay * 2.0) / 2.0))
+  start_below_speed = p.get_bool("LaneTurnStartBelowSpeed")
+  return {
+    "max_speed_mph": max_speed,
+    "delay_sec": delay,
+    "start_below_speed": start_below_speed,
+  }
+
+
+def save_lane_turn_config(cfg: dict, params: Params | None = None) -> None:
+  p = params or Params()
+  if "delay_sec" in cfg:
+    delay = max(0.5, min(5.0, round(float(cfg["delay_sec"]) * 2.0) / 2.0))
+    p.put("LaneTurnDelay", delay)
+  if "start_below_speed" in cfg:
+    p.put_bool("LaneTurnStartBelowSpeed", bool(cfg["start_below_speed"]))
 
 
 class LaneTurnController:
@@ -56,7 +49,7 @@ class LaneTurnController:
     self.param_read_counter = 0
 
     self.enabled = self.params.get_bool("LaneTurnDesire")
-    self.lane_turn_value = 25.0 * CV.MPH_TO_MS
+    self.lane_turn_value = 19.0 * CV.MPH_TO_MS
     self.delay_sec = 2.0
     self.start_below_speed = True
 
@@ -67,8 +60,9 @@ class LaneTurnController:
 
   def read_params(self):
     self.enabled = self.params.get_bool("LaneTurnDesire")
-    cfg = load_lane_turn_config()
-    self.lane_turn_value = cfg["max_speed_mph"] * CV.MPH_TO_MS
+    unit_to_ms = CV.KPH_TO_MS if self.params.get_bool("IsMetric") else CV.MPH_TO_MS
+    cfg = load_lane_turn_config(self.params)
+    self.lane_turn_value = cfg["max_speed_mph"] * unit_to_ms
     self.delay_sec = cfg["delay_sec"]
     self.start_below_speed = cfg["start_below_speed"]
 
@@ -98,7 +92,7 @@ class LaneTurnController:
     below_speed = v_ego < self.lane_turn_value
 
     if self.start_below_speed:
-      # Mode 1: Timer only counts once speed drops below 25 mph
+      # Mode 1: Timer only counts once speed drops below max lane turn speed
       if below_speed:
         self.turn_timer += DT_MDL
       else:

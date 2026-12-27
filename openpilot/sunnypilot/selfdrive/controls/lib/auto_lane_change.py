@@ -11,10 +11,6 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 
 
-# Minimum speed for automatic (nudgeless/timed) lane changes; below this, nudge-only applies
-AUTO_LANE_CHANGE_MIN_SPEED = 35.0 * CV.MPH_TO_MS
-
-
 class AutoLaneChangeMode:
   OFF = -1
   NUDGE = 0  # default
@@ -50,6 +46,7 @@ class AutoLaneChangeController:
 
     self.lane_change_set_timer = self.params.get("AutoLaneChangeTimer", return_default=True)
     self.lane_change_bsm_delay = False
+    self.auto_lane_change_min_speed = 35.0 * CV.MPH_TO_MS
 
     self.prev_brake_pressed = False
     self.auto_lane_change_allowed = False
@@ -69,6 +66,12 @@ class AutoLaneChangeController:
   def read_params(self) -> None:
     self.lane_change_bsm_delay = self.params.get_bool("AutoLaneChangeBsmDelay")
     self.lane_change_set_timer = self.params.get("AutoLaneChangeTimer", return_default=True)
+    unit_to_ms = CV.KPH_TO_MS if self.params.get_bool("IsMetric") else CV.MPH_TO_MS
+    try:
+      min_speed = float(self.params.get("AutoLaneChangeMinSpeed", return_default=True))
+    except (TypeError, ValueError):
+      min_speed = 35.0
+    self.auto_lane_change_min_speed = min_speed * unit_to_ms
 
   def update_params(self) -> None:
     if self.param_read_counter % 50 == 0:
@@ -96,14 +99,14 @@ class AutoLaneChangeController:
   def update_allowed(self, v_ego: float = 100.0) -> bool:
     # Auto lane change allowed if:
     # 1. A valid delay is set (non-zero)
-    # 2. Speed is at or above AUTO_LANE_CHANGE_MIN_SPEED (35 mph)
+    # 2. Speed is at or above AutoLaneChangeMinSpeed
     # 3. Brake wasn't previously pressed
     # 4. We've waited long enough
 
     if self.lane_change_set_timer in (AutoLaneChangeMode.OFF, AutoLaneChangeMode.NUDGE):
       return False
 
-    if v_ego < AUTO_LANE_CHANGE_MIN_SPEED:
+    if v_ego < self.auto_lane_change_min_speed:
       return False
 
     if self.prev_brake_pressed:

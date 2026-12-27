@@ -540,6 +540,27 @@
               ]
             },
             {
+              "key": "AutoLaneChangeMinSpeed",
+              "widget": "option",
+              "title": "Auto Lane Change Min Speed",
+              "description": "Minimum speed required for automatic lane changes. Below this speed, a steering wheel nudge is required.",
+              "min": 15,
+              "max": 60,
+              "step": 1,
+              "unit": {
+                "metric": "km/h",
+                "imperial": "mph"
+              },
+              "enablement": [
+                {
+                  "type": "param_compare",
+                  "key": "AutoLaneChangeTimer",
+                  "op": ">",
+                  "value": 0
+                }
+              ]
+            },
+            {
               "key": "RoadEdgeLaneChangeEnabled",
               "widget": "toggle",
               "title": "Block Lane Change: Road Edge Detection",
@@ -2047,7 +2068,7 @@
               "title": "Adjust Lane Turn Speed",
               "description": "Set the maximum speed for lane turn desires.",
               "min": 0,
-              "max": 20,
+              "max": 25,
               "step": 1,
               "unit": {
                 "metric": "km/h",
@@ -2062,6 +2083,35 @@
                 {
                   "type": "param",
                   "key": "ShowAdvancedControls",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "LaneTurnDelay",
+              "widget": "option",
+              "title": "Lane Turn Desire Delay",
+              "description": "Delay in seconds before triggering a 90-degree turn desire.",
+              "min": 0.5,
+              "max": 5.0,
+              "step": 0.5,
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "LaneTurnDesire",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "LaneTurnStartBelowSpeed",
+              "widget": "toggle",
+              "title": "Start Turn Timer Below Max Speed",
+              "description": "Start the turn delay countdown only after vehicle speed drops below the max lane turn speed. When off, the timer starts as soon as the blinker is engaged.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "LaneTurnDesire",
                   "equals": true
                 }
               ]
