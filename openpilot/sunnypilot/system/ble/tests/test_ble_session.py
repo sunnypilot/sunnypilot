@@ -4,6 +4,7 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import datetime
 import json
 import selectors
 import socket
@@ -411,6 +412,17 @@ class TestRpcOverSession(OpenpilotTestCase):
     assert got["result"] == {"values": {"CarParamsSP": "x", "SunnylinkTempFault": None}}
     refused = phone.rpc("params.set", 0.0, {"values": {"CarParamsSP": "y", "BluetoothAllowed": False}})
     assert refused["error"]["code"] == -32001 and h.params.data["CarParamsSP"] == "x"
+
+  def test_params_get_refuses_local_keys(self, mocker):
+    _, phone = self.session(mocker)
+    refused = phone.rpc("params.get", 0.0, {"keys": ["DongleId", "SunnylinkLocalBleGrants"]})
+    assert refused["error"]["code"] == -32001
+
+  def test_params_get_time(self, mocker):
+    h, phone = self.session(mocker)
+    h.params.known.add("InstallDate")
+    h.params.data["InstallDate"] = datetime.datetime(2026, 1, 2)
+    assert phone.rpc("params.get", 0.0, {"keys": ["InstallDate"]})["result"] == {"values": {"InstallDate": "2026-01-02T00:00:00"}}
 
   def test_params_set_writes_nothing_on_a_bad_value(self, mocker):
     h, phone = self.session(mocker)

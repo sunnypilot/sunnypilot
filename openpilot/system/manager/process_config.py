@@ -101,9 +101,10 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("BluetoothAllowed"):
     # once more after Bluetooth is turned off, to release the adapter it keeps attached between uses
     return params.get_bool("BluetoothEnabled")
-  window = params.get("SunnylinkLocalConnectPhoneWindow") or {}
-  return (bool(params.get("SunnylinkLocalBleGrants")) or params.get("SunnylinkLocalConnectPhoneRequest") is not None or
-          window.get("state", "closed") != "closed")
+  # bluetooth_manager moves on in this order, writing the next one before it clears the last: read them in the same order
+  return (params.get("SunnylinkLocalConnectPhoneRequest") is not None or
+          (params.get("SunnylinkLocalConnectPhoneWindow") or {}).get("state", "closed") != "closed" or
+          bool(params.get("SunnylinkLocalBleGrants")))
 
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("OnroadUploads"):

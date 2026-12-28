@@ -64,6 +64,7 @@ class TripTracker:
     self._is_metric = is_metric
     self._seq = 0
     self._trip: _Trip | None = None
+    self._drive = 0
     self._last_now: float | None = None
     self._last_status: str = "disengaged"
     self._last_hard_brake_at: float = -HARD_BRAKE_COOLDOWN
@@ -78,6 +79,7 @@ class TripTracker:
     lat: float | None = None,
     lng: float | None = None,
     bearing_deg: float | None = None,
+    drive: int = 0,
   ) -> bool:
     """Advance trip state. Returns True if a significant state/event transition occurred."""
     if status not in ALL_STATUSES:
@@ -91,7 +93,9 @@ class TripTracker:
       return False
 
     transitioned = False
-    if self._trip is None or self._trip.state != "active":
+    # updates stop while no phone is subscribed, so the end of the last drive may have been missed
+    if self._trip is None or self._trip.state != "active" or drive != self._drive:
+      self._drive = drive
       self._start_trip(now, status)
       transitioned = True
 

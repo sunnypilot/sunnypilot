@@ -170,6 +170,9 @@ class Engine:
     lk.phase, lk.since, lk.last = "keys", now, now
     return acts + self._record(lk, DEVICE_KEYS, _json(doc))
 
+  def drop_all(self) -> list[Action]:
+    return [act for lk in list(self._links.values()) for act in self._drop(lk)]
+
   def remove(self, phone: str | None) -> list[Action]:
     if not phone or not any(g["spki"] == phone for g in grants.load(self._params)):
       return []

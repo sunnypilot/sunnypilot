@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import base64
+import datetime
 import gzip
 import json
 
@@ -214,13 +215,19 @@ class Rpc:
     keys = args.get("keys")
     if not isinstance(keys, list) or len(keys) > MAX_PARAM_KEYS or not all(isinstance(k, str) for k in keys):
       raise _refused("keys must be a list of at most 32 names")
+    if any(is_local_param(k) for k in keys):
+      raise _refused("local params are not available")
     known = self._known()
     values = {}
     for key in keys:
       value = self._params.get(key, return_default=True) if key in known else None
       if value is None and key in known:
         value = UNSET_VALUES.get(self._params.get_type(key))
-      values[key] = base64.b64encode(value).decode("ascii") if isinstance(value, bytes) else value
+      if isinstance(value, bytes):
+        value = base64.b64encode(value).decode("ascii")
+      elif isinstance(value, datetime.datetime):
+        value = value.isoformat()
+      values[key] = value
     return {"values": values}
 
   def _set(self, args: dict) -> dict:

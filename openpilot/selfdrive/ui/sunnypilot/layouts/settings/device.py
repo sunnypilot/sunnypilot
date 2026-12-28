@@ -149,7 +149,7 @@ class DeviceLayoutSP(DeviceLayout):
     def _do_reset(result: int):
       if result == DialogResult.CONFIRM:
         for _key in ui_state.params.all_keys():
-          if not _key.startswith("SunnylinkLocal"):
+          if not _key.startswith(b"SunnylinkLocal"):
             ui_state.params.remove(_key)
         HARDWARE.reboot()
 

@@ -192,6 +192,7 @@ class CerealTelemetryWorker:
 
         transitioned = self._tracker.update(
           now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng, bearing_deg=bearing_deg,
+          drive=sm["deviceState"].startedMonoTime,
         )
         self._hub.update_topic("trip", self._tracker.snapshot(), force_push=transitioned)
 
@@ -205,6 +206,11 @@ class CerealTelemetryWorker:
             "brake_pressed": bool(cs.brakePressed),
             "steering_pressed": bool(cs.steeringPressed),
           })
+        else:
+          self._hub.update_topic("driving", None)
       except Exception:
         cloudlog.exception("ble telemetry: worker step failed")
       self._stop.wait(WORKER_PERIOD)
+    # the next subscriber waits for fresh data
+    for topic in AVAILABLE_TOPICS:
+      self._hub.update_topic(topic, None)

@@ -216,6 +216,13 @@ class TestReconcile(OpenpilotTestCase):
     manager._reconcile()
     assert manager.ready and bus.registered == {bm.APP_PATH, bm.ADVERTISEMENT_PATH}
 
+  def test_recovers_after_bluetoothd_restart_with_a_phone_connected(self, mocker):
+    manager, bus = make_ready(mocker)
+    bus.devices[DEVICE] = {"Connected": True}
+    bus.restart_bluetoothd()
+    manager._reconcile()
+    assert manager.ready and bus.registered == {bm.APP_PATH, bm.ADVERTISEMENT_PATH}
+
   def test_paired_device_is_removed_before_advertising(self, mocker):
     manager, bus = make_ready(mocker)
     bus.props["Pairable"] = True
@@ -313,6 +320,30 @@ class TestDaemon(OpenpilotTestCase):
     assert params.data[cp.WINDOW_KEY]["reason"] == "bluetooth_off"
     bt.set_enabled.assert_called_with(False)
 
+  def test_turning_bluetooth_off_ends_sessions(self, mocker):
+    daemon, params, bt = make_daemon(mocker)
+    daemon.on_write(DEVICE, b"\x01\x00\x01\x01", 247)
+    assert daemon._engine.has_links()
+    params.data["BluetoothAllowed"] = False
+    daemon.step(100.0)
+    bt.disconnect.assert_called_once_with(DEVICE)
+    daemon.on_write(DEVICE, b"\x01\x00\x01\x01", 247)
+    assert not daemon._engine.has_links()
+
+  def test_remove_then_bluetooth_off(self, mocker):
+    daemon, params, _ = make_daemon(mocker, SunnylinkLocalBleGrants=[{"spki": "a"}, {"spki": "b"}])
+    params.data[cp.REQUEST_KEY] = {"seq": 1, "action": "remove", "phone": "a"}
+    params.data["BluetoothAllowed"] = False
+    daemon.step(100.0)
+    assert params.data["SunnylinkLocalBleGrants"] == [{"spki": "b"}]
+
+  def test_a_request_written_during_a_step_is_kept(self, mocker):
+    daemon, params, _ = make_daemon(mocker)
+    request(params, "cancel", 1)
+    mocker.patch.object(daemon._engine, "tick", side_effect=lambda now: request(params, "open", 2) or [])
+    daemon.step(100.0)
+    assert params.data[cp.REQUEST_KEY]["seq"] == 2
+
   def test_a_grant_keeps_bluetooth_on_without_a_window(self, mocker):
     daemon, _, bt = make_daemon(mocker)
     mocker.patch.object(bm, "grant_count", return_value=1)
@@ -376,3 +407,24 @@ class TestGate(OpenpilotTestCase):
     ]
     for values, expected in cases:
       assert bluetooth_ready(False, cast(Params, FakeParams(values)), cast(car.CarParams, None)) == expected, values
+
+  def test_stays_up_while_the_daemon_moves_on(self):
+    from opendbc.car.structs import car
+    from openpilot.common.params import Params
+    from openpilot.system.manager.process_config import bluetooth_ready
+    before = {cp.REQUEST_KEY: {"seq": 1, "action": "open"}}
+    window = {cp.WINDOW_KEY: {"state": "open"}}
+    granted = {cp.WINDOW_KEY: {"state": "closed"}, "SunnylinkLocalBleGrants": [{"spki": "x"}]}
+
+    for old, new in ((before, window), (window, granted)):
+      for reads in range(4):
+        params = FakeParams({"BluetoothAllowed": True} | old)
+        get, left = params.get, [reads]
+
+        def racing_get(key, params=params, get=get, left=left, new=new):
+          if left[0] == 0:
+            params.data = {"BluetoothAllowed": True} | new
+          left[0] -= 1
+          return get(key)
+        params.get = racing_get  # type: ignore[method-assign]
+        assert bluetooth_ready(False, cast(Params, params), cast(car.CarParams, None)), (new, reads)

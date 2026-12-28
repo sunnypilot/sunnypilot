@@ -10,6 +10,8 @@ import time
 
 import raylib_nb as rl
 
+from openpilot.common.qrcode import make_texture
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
 from openpilot.sunnypilot.system.ble.connect_phone import WINDOW_SECONDS, display_name, format_code, read_window, write_request
@@ -127,8 +129,15 @@ class ConnectPhoneLayout(PairingDialog):
     if gui_app.get_active_widget() is self:
       gui_app.pop_widget()
 
-  def _get_pairing_url(self) -> str:
-    return self._qr_source
+  def _generate_qr_code(self) -> None:
+    # stock draws the comma connect pairing URL
+    if self.qr_texture and self.qr_texture.id != 0:
+      rl.unload_texture(self.qr_texture)
+    self.qr_texture = None
+    try:
+      self.qr_texture = make_texture(self._qr_source)
+    except Exception:
+      cloudlog.exception("connect phone QR generation failed")
 
   def _check_qr_refresh(self):
     qr = (self._window or {}).get("qr", "") if self._is_open() else ""

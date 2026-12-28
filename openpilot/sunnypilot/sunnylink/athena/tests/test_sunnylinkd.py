@@ -63,6 +63,7 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
     sunnylinkd.saveParams({
       "SunnylinkLocalBleGrants": "e30=",
       "SunnylinkLocalConnectPhoneRequest": "e30=",
+      "AthenadUploadQueue": "W10=",
       "BluetoothAllowed": "MQ==",
       "BluetoothEnabled": "MQ==",
       "SpeedLimitOffset": "5",

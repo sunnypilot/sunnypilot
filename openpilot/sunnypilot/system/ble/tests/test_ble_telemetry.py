@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from openpilot.cereal import custom, log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
+from openpilot.sunnypilot.system.ble import telemetry
 from openpilot.sunnypilot.system.ble.telemetry import TelemetryHub
 from openpilot.sunnypilot.system.ble.trip_tracker import MAX_SEGMENTS, TripTracker
 
@@ -110,3 +111,37 @@ class TestTelemetry(OpenpilotTestCase):
     hub.update_topic("trip", {"id": "t-1", "state": "ended", "distance_m": 20.0}, force_push=True)
     assert len(hub.drain(now=11.1)) == 1
     assert hub.drain(now=15.0) == []
+
+  def test_a_missed_drive_end_starts_a_new_trip(self):
+    tracker = TripTracker(boot_token="b1", wall=lambda: 1_700_000_000.0)
+    for now, drive in ((0.0, 1), (0.4, 1), (9.0, 1)):
+      tracker.update(now, started=True, status="engaged", v_ego=10.0, a_ego=0.0, drive=drive)
+    snap = tracker.snapshot()
+    assert snap is not None and snap["id"] == "b1-1" and snap["distance_m"] > 0
+    tracker.update(9000.0, started=True, status="engaged", v_ego=10.0, a_ego=0.0, drive=2)
+    snap = tracker.snapshot()
+    assert snap is not None and snap["id"] == "b1-2" and snap["distance_m"] == 0
+
+  def test_driving_data_ends_with_the_drive(self, mocker):
+    sm = mocker.patch.object(telemetry.messaging, "SubMaster").return_value
+    states = {name: mocker.MagicMock() for name in ("deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents")}
+    states["carState"].vEgo, states["carState"].aEgo, states["carState"].vCruise = 20.0, 0.0, 100.0
+    sm.__getitem__.side_effect = states.__getitem__
+    sm.valid = {"deviceState": True, "carState": True, "selfdriveState": False, "gpsLocationExternal": False, "gpsLocation": False}
+    hub = TelemetryHub()
+    worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub)
+    seen = []
+    mocker.patch.object(telemetry, "WORKER_PERIOD", 0)
+
+    def step(_):
+      seen.append(hub._latest["driving"])
+      states["deviceState"].started = False
+      if len(seen) == 2:
+        worker._stop.set()
+    sm.update.side_effect = None
+    states["deviceState"].started = True
+    states["deviceState"].startedMonoTime = 1
+    mocker.patch.object(worker._stop, "wait", side_effect=step)
+    worker._run()
+    assert seen[0]["v_ego"] == 20.0 and seen[1] is None
+    assert hub._latest == {"trip": None, "driving": None}

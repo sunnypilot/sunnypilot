@@ -88,6 +88,8 @@ class BluetoothManager:
     self._conn = None
     self._enabled = False
     self._exit = False
+    self._owner: str | None = None  # bluetoothd's bus name at the last reply
+    self._setup_owner: str | None = None  # and when our objects were registered
     self._adapter: str | None = None  # the adapter this manager has changed; ready implies it is set
     self._ready = False
     self._connected: frozenset[str] = frozenset()
@@ -239,6 +241,7 @@ class BluetoothManager:
         self._tick()
         continue
       if reply.header.fields.get(HeaderFields.reply_serial) == serial:
+        self._owner = reply.header.fields.get(HeaderFields.sender)
         return reply.body if reply.header.message_type == MessageType.method_return else None
       self._dispatch(reply)
     return None
@@ -273,7 +276,7 @@ class BluetoothManager:
     else:
       self._stale_connected_since = None
 
-    if self._ready and adapter == self._adapter:
+    if self._ready and adapter == self._adapter and self._owner == self._setup_owner:
       ifaces = objects[adapter]
       # a restarted bluetoothd keeps the adapter powered but has no advertisement;
       # while a phone is connected, single-role controllers may pause advertising without losing the app.
@@ -283,6 +286,7 @@ class BluetoothManager:
       cloudlog.warning(f"bluetooth: lost {adapter}, setting up again")
 
     self._ready = False
+    self._setup_owner = self._owner
     self._adapter = adapter
     if adapter is not None:
       self._setup(adapter, objects)
@@ -416,7 +420,8 @@ class Daemon:
     self._act(self._engine.on_stream_ready(fd, readable, writable))
 
   def on_write(self, device: str, value: bytes, mtu: int):
-    self._act(self._engine.on_write(device, value, mtu, time.monotonic()))
+    if self._params.get_bool("BluetoothAllowed"):
+      self._act(self._engine.on_write(device, value, mtu, time.monotonic()))
 
   def _act(self, actions: list):
     for kind, data in actions:
@@ -451,11 +456,12 @@ class Daemon:
           self._refused = {"seq": seq, "state": "closed", "reason": "no_key" if isinstance(e, RuntimeError) else "error"}
       elif action in ("allow", "deny") and allowed:
         self._act(self._engine.answer(action == "allow", now))
-      elif action == "remove" and allowed:
+      elif action == "remove":
         self._act(self._engine.remove(request.get("phone")))
 
     if not allowed:
       window.cancel("bluetooth_off")
+      self._act(self._engine.drop_all())
     window.tick(now, bt.ready)
     self._act(self._engine.tick(now))
 
@@ -483,7 +489,7 @@ class Daemon:
       params.put(WINDOW_KEY, state, block=True)
       self._written = state
     # the process gate reads the request, then the window: drop the request only once the window is on disk
-    if request is not None:
+    if request is not None and params.get(REQUEST_KEY) == request:
       params.remove(REQUEST_KEY)
 
     status = {"enabled": enabled, "connected": self._engine.connected(), "phones": phones}
