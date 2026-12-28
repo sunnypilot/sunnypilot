@@ -435,6 +435,10 @@ class HardwareComma(HardwareBase):
     time.sleep(0.01)
     gpio_set(GPIO.STM_BOOT0, False)
 
+    # probing SPI before USB is up locks the comma three's DFU out of USB
+    if self.get_device_type() == "tici":
+      time.sleep(3)
+
 if __name__ == "__main__":
   t = HardwareComma()
   t.initialize_hardware()
