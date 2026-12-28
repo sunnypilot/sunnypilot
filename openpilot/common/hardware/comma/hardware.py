@@ -404,6 +404,8 @@ class HardwareComma(HardwareBase):
     if self.get_device_type() == "tici":
       affine_irq(3, "xhci-hcd:usb3")  # aux panda USB (or potentially anything else on USB)
       affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
+      # it can go to sleep during boot without noticing the hub, which has the panda and the modem behind it
+      sudo_write("on", "/sys/bus/usb/devices/usb1/power/control")
     try:
       pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
       subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
