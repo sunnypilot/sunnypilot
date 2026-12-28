@@ -36,6 +36,11 @@ DESCRIPTIONS = {
     'Enable smoother longitudinal control for TSS2 vehicles. ' +
     'Uses a custom speed-dependent integral gain curve for smoother traffic driving.'
   ),
+  'auto_brake_hold': tr_noop(
+    'Hold the vehicle at a stop when cruise is off. ' +
+    'The brake releases when you press the accelerator or brake, change gear, or engage cruise. ' +
+    'This is an alpha feature. Use at your own risk.'
+  ),
 }
 
 
@@ -75,6 +80,14 @@ class ToyotaSettings(BrandSettings):
       enabled=lambda: not ui_state.engaged,
     )
 
+    self.auto_brake_hold = toggle_item_sp(
+      lambda: tr("Auto Brake Hold (Alpha)"),
+      description=lambda: tr(DESCRIPTIONS["auto_brake_hold"]),
+      initial_state=ui_state.params.get_bool("ToyotaAutoHold"),
+      callback=self._on_enable_auto_brake_hold,
+      enabled=lambda: not ui_state.engaged,
+    )
+
     self._available: dict[str, bool] = {}
 
     self.items = [
@@ -82,6 +95,7 @@ class ToyotaSettings(BrandSettings):
       self.stop_and_go_hack,
       self.enhanced_bsm,
       self.tss2_smooth,
+      self.auto_brake_hold,
     ]
 
   def _on_enable_enforce_stock_longitudinal(self, state: bool):
@@ -95,6 +109,8 @@ class ToyotaSettings(BrandSettings):
           self.stop_and_go_hack.action_item.set_state(False)
           ui_state.params.put_bool("ToyotaTSS2Smooth", False)
           self.tss2_smooth.action_item.set_state(False)
+          ui_state.params.put_bool("ToyotaAutoHold", False)
+          self.auto_brake_hold.action_item.set_state(False)
           ui_state.params.put_bool("OnroadCycleRequested", True)
         else:
           self.enforce_stock_longitudinal.action_item.set_state(False)
@@ -126,6 +142,25 @@ class ToyotaSettings(BrandSettings):
 
     else:
       ui_state.params.put_bool("ToyotaTSS2Smooth", False)
+      ui_state.params.put_bool("OnroadCycleRequested", True)
+
+  def _on_enable_auto_brake_hold(self, state: bool):
+    if state:
+      def confirm_callback(result: int):
+        if result == DialogResult.CONFIRM:
+          ui_state.params.put_bool("ToyotaAutoHold", True)
+          ui_state.params.put_bool("OnroadCycleRequested", True)
+        else:
+          self.auto_brake_hold.action_item.set_state(False)
+
+      content = (f"<h1>{self.auto_brake_hold.title}</h1><br>" +
+                 f"<p>{self.auto_brake_hold.description}</p>")
+
+      dlg = ConfirmDialog(content, tr("Enable"), rich=True, callback=confirm_callback)
+      gui_app.push_widget(dlg)
+
+    else:
+      ui_state.params.put_bool("ToyotaAutoHold", False)
       ui_state.params.put_bool("OnroadCycleRequested", True)
 
   def _on_enable_stop_and_go_hack(self, state: bool):
@@ -227,6 +262,23 @@ class ToyotaSettings(BrandSettings):
         self.tss2_smooth.set_description(new_desc)
         if show_desc:
           self.tss2_smooth.show_description(True)
+
+      auto_hold_available = longitudinal and not enforce_stock and tss2 and not bool(ui_state.CP.flags & (ToyotaFlags.SECOC | ToyotaFlags.RADAR_ACC))
+      self._sync_state(self.auto_brake_hold, "ToyotaAutoHold", auto_hold_available)
+      if auto_hold_available:
+        self.auto_brake_hold.action_item.set_enabled(not ui_state.engaged)
+        new_desc = tr(DESCRIPTIONS["auto_brake_hold"])
+        show_desc = False
+      else:
+        self.auto_brake_hold.action_item.set_enabled(False)
+        unavailable = SNG_HACK_UNAVAILABLE if (not longitudinal or enforce_stock) else PLATFORM_UNAVAILABLE
+        new_desc = "<b>" + tr(unavailable) + "</b>\n\n" + tr(DESCRIPTIONS["auto_brake_hold"])
+        show_desc = True
+
+      if self.auto_brake_hold.description != new_desc:
+        self.auto_brake_hold.set_description(new_desc)
+        if show_desc:
+          self.auto_brake_hold.show_description(True)
     else:
       self.stop_and_go_hack.action_item.set_enabled(False)
       new_desc = "<b>" + tr(ONROAD_ONLY_DESCRIPTION) + "</b>\n\n" + tr(DESCRIPTIONS["stop_and_go_hack"])
@@ -245,3 +297,9 @@ class ToyotaSettings(BrandSettings):
       if self.tss2_smooth.description != new_desc:
         self.tss2_smooth.set_description(new_desc)
         self.tss2_smooth.show_description(True)
+
+      self.auto_brake_hold.action_item.set_enabled(False)
+      new_desc = "<b>" + tr(ONROAD_ONLY_DESCRIPTION) + "</b>\n\n" + tr(DESCRIPTIONS["auto_brake_hold"])
+      if self.auto_brake_hold.description != new_desc:
+        self.auto_brake_hold.set_description(new_desc)
+        self.auto_brake_hold.show_description(True)

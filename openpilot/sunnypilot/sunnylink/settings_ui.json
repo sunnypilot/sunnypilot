@@ -2381,6 +2381,33 @@
               "equals": true
             }
           ]
+        },
+        {
+          "key": "ToyotaAutoHold",
+          "widget": "toggle",
+          "needs_onroad_cycle": true,
+          "title": "Auto Brake Hold (Alpha)",
+          "description": "Hold the vehicle at a stop when cruise is off. The brake releases when you press the accelerator or brake, change gear, or engage cruise. This is an alpha feature. Use at your own risk.",
+          "enablement": [
+            {
+              "type": "not_engaged"
+            },
+            {
+              "type": "capability",
+              "field": "has_longitudinal_control",
+              "equals": true
+            },
+            {
+              "type": "param",
+              "key": "ToyotaEnforceStockLongitudinal",
+              "equals": false
+            },
+            {
+              "type": "capability",
+              "field": "toyota_auto_hold_available",
+              "equals": true
+            }
+          ]
         }
       ]
     }

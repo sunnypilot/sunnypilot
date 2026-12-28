@@ -133,6 +133,7 @@ def initialize_params(params) -> list[dict[str, Any]]:
 
   # toyota
   keys.extend([
+    "ToyotaAutoHold",
     "ToyotaEnforceStockLongitudinal",
     "ToyotaStopAndGoHack",
     "ToyotaEnhancedBsm",

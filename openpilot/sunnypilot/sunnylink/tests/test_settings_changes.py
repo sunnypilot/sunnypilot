@@ -210,6 +210,7 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     "ToyotaStopAndGoHack",
     "ToyotaEnhancedBsm",
     "ToyotaTSS2Smooth",
+    "ToyotaAutoHold",
   ], names=["key"])
   def test_offroad_only_replaced_with_not_engaged(self, schema, key):
     """These items should use not_engaged, not offroad_only."""
