@@ -14,28 +14,48 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui.elements import (
   AEgoElement, LeadSpeedElement, FrictionCoefficientElement, LatAccelFactorElement,
   SteeringTorqueEpsElement, BearingDegElement, AltitudeElement, DesiredSteeringPIDElement
 )
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, font_fallback, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
+# The software renderer has seven framebuffer slots. Keep the current units warm and leave one free.
+_ROTATED_TEXT_LIMIT = 6
 _rotated_text_cache: dict[tuple[int, str, int], rl.RenderTexture] = {}
 
 
+def _clear_rotated_text() -> None:
+  for target in _rotated_text_cache.values():
+    rl.unload_render_texture(target)
+  _rotated_text_cache.clear()
+
+
 def draw_text_rotated(font: rl.Font, text: str, position: rl.Vector2, rotation: float, font_size: int, color: rl.Color) -> None:
-  """Stand-in for rl.draw_text_pro, which raylib_nb doesn't bind: draw the text once into a cached
-  texture, then draw that rotated about its top-left corner. Matches draw_text_pro (unscaled size)."""
+  """Rotate unscaled text about its top-left corner, as in draw_text_pro."""
   key = (font.texture.id, text, font_size)
-  if key not in _rotated_text_cache:
-    size = measure_text_cached(font, text, font_size)  # FONT_SCALE'd, so at least the unscaled text's size
-    # drawing into a texture is slow on the CPU renderer, but this runs once per string
+  rt = _rotated_text_cache.pop(key, None)
+  if rt is None:
+    # Measure only on misses, without keeping every distinct string in the global measurement cache.
+    size = rl.measure_text_ex(font_fallback(font), text, font_size * FONT_SCALE, 0)  # noqa: TID251
+    if len(_rotated_text_cache) >= _ROTATED_TEXT_LIMIT:
+      rl.unload_render_texture(_rotated_text_cache.pop(next(iter(_rotated_text_cache))))
     rt = rl.load_render_texture(int(size.x) + 2, int(size.y) + 2)  # noqa: TID251
-    rl.begin_texture_mode(rt)
-    rl.clear_background(rl.BLANK)
-    getattr(rl, "_orig_draw_text_ex", rl.draw_text_ex)(font, text, rl.Vector2(0, 0), font_size, 0, rl.WHITE)
-    rl.end_texture_mode()
-    rl.set_texture_filter(rt.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-    _rotated_text_cache[key] = rt
-  tex = _rotated_text_cache[key].texture
+    if not rt.id:
+      return  # Clearing framebuffer zero would erase the screen.
+    try:
+      rl.begin_texture_mode(rt)
+      try:
+        rl.clear_background(rl.BLANK)
+        getattr(rl, "_orig_draw_text_ex", rl.draw_text_ex)(font, text, rl.Vector2(0, 0), font_size, 0, rl.WHITE)
+      finally:
+        rl.end_texture_mode()
+      rl.set_texture_filter(rt.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    except Exception:
+      rl.unload_render_texture(rt)
+      raise
+    if not _rotated_text_cache:
+      gui_app.on_window_close(_clear_rotated_text)
+  _rotated_text_cache[key] = rt  # Reinsert hits as most recently used.
+  tex = rt.texture
   # render textures are stored bottom-up: flip the source rect
   rl.draw_texture_pro(tex, rl.Rectangle(0, 0, tex.width, -tex.height), rl.Rectangle(position.x, position.y, tex.width, tex.height),
                       rl.Vector2(0, 0), rotation, color)
