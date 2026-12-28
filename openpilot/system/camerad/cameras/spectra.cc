@@ -1057,9 +1057,6 @@ bool SpectraCamera::openSensor() {
   }
   LOGD("-- Probing sensor %d success", cc.camera_num);
 
-  // the comma three panda pulses all three FSIN lines together
-  if (is_tici) cc.staggered_sof = false;
-
   // create session
   struct cam_req_mgr_session_info session_info = {};
   int ret = do_cam_control(m->video0_fd, CAM_REQ_MGR_CREATE_SESSION, &session_info, sizeof(session_info));
