@@ -206,6 +206,9 @@ jobs:
         with:
           hf_token: ${{ secrets.HF_TOKEN }}
 
+      - name: Remove the committed big model
+        run: rm -f "${{ env.MODELS_DIR }}"/big_driving_tinygrad.*
+
       - name: Download model artifacts
         uses: actions/download-artifact@v4
         with:
