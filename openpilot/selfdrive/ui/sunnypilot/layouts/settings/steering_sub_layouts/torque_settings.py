@@ -87,18 +87,18 @@ class TorqueSettingsLayout(Widget):
       max_value=500,
       value_change_step=1,
       label_callback=(lambda x: f"{x/100} m/s^2"),
-      use_float_scaling=True
+      decimal_places=2
     )
 
+    # Retain thousandths set via sunnylink without changing the on-device 0.01 increment.
     self._torque_friction = option_item_sp(
       title=lambda: tr("Friction"),
       param="TorqueParamsOverrideFriction",
       description="",
-      min_value=1,
-      max_value=100,
-      value_change_step=1,
-      label_callback=(lambda x: f"{x/100}"),
-      use_float_scaling=True
+      min_value=10,
+      max_value=1000,
+      value_change_step=10,
+      decimal_places=3
     )
 
     items = [

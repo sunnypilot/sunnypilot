@@ -22,7 +22,7 @@ class OptionControlSP(ItemAction):
                on_value_changed: Callable[[int], None] | None = None,
                value_map: dict[int, int] | None = None,
                label_width: int = LABEL_WIDTH,
-               use_float_scaling: bool = False, label_callback: Callable[[int], str] | None = None):
+               decimal_places: int = 0, label_callback: Callable[[int], str] | None = None):
 
     super().__init__(enabled=enabled)
     self.params = Params()
@@ -35,7 +35,8 @@ class OptionControlSP(ItemAction):
     self.on_value_changed = on_value_changed
     self.value_map = value_map
     self.label_width = label_width
-    self.use_float_scaling = use_float_scaling
+    self.decimal_places = decimal_places
+    self.scale = 10 ** decimal_places
     self.current_value = min_value
     self.label_callback = label_callback
     if self.value_map:
@@ -45,7 +46,8 @@ class OptionControlSP(ItemAction):
           break
     else:
       value = self.params.get(self.param_key, return_default=True)
-      self.current_value = int(float(value) * 100.0) if self.use_float_scaling else int(value)
+      # A saved tick such as 0.29 can be just below 29 after scaling.
+      self.current_value = round(float(value) * self.scale) if self.decimal_places else int(value)
 
     # Initialize font and button styles
     self._font = gui_app.font(FontWeight.MEDIUM)
@@ -67,8 +69,8 @@ class OptionControlSP(ItemAction):
     self.current_value = value
     if self.value_map:
       self.params.put(self.param_key, self.value_map[value])
-    elif self.use_float_scaling:
-      self.params.put(self.param_key, value / 100.0)
+    elif self.decimal_places:
+      self.params.put(self.param_key, value / self.scale)
     else:
       self.params.put(self.param_key, value)
     if self.on_value_changed:
@@ -90,8 +92,8 @@ class OptionControlSP(ItemAction):
         return str(self.value_map[value])  # Return the display string
 
     # If using float scaling, format as float
-    if self.use_float_scaling:
-      return f"{value / 100.0:.2f}"
+    if self.decimal_places:
+      return f"{value / self.scale:.{self.decimal_places}f}"
 
     return str(value)
 
