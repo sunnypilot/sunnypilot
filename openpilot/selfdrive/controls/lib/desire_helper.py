@@ -11,6 +11,7 @@ TurnDirection = custom.ModelDataV2SP.TurnDirection
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
+LOW_SPEED_TURN_THRESHOLD = 10 * CV.MPH_TO_MS
 
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
@@ -32,6 +33,7 @@ class DesireHelper:
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
     self.turn_repulse = 98
+    self.turn_committed = False
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -103,9 +105,20 @@ class DesireHelper:
     self.prev_one_blinker = one_blinker and lateral_active
 
     if self.lane_turn_direction != TurnDirection.none:
-      self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      is_left = self.lane_turn_direction == TurnDirection.turnLeft
+      turn_side_edge = left_edge_detected if is_left else right_edge_detected
+
+      # Stage 1: Merge into the turn pocket first if there is room and we haven't committed to the turn
+      if not self.turn_committed and not turn_side_edge and v_ego > LOW_SPEED_TURN_THRESHOLD:
+        self.turn_frames = 0
+        self.desire = log.Desire.laneChangeLeft if is_left else log.Desire.laneChangeRight
+      else:
+        # Stage 2: Edge detected (in pocket) or slowed to stop-sign/corner speed -> execute turn
+        self.turn_committed = True
+        self.turn_frames += 1
+        self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
     else:
+      self.turn_committed = False
       self.turn_frames = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
