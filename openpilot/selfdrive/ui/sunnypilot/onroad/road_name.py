@@ -4,10 +4,12 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import unicodedata
+
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
@@ -17,7 +19,6 @@ class RoadNameRenderer(Widget):
     super().__init__()
     self.road_name = ""
     self.is_metric = False
-    self.font_demi = gui_app.font(FontWeight.SEMI_BOLD)
 
   def update(self):
     sm = ui_state.sm
@@ -34,8 +35,10 @@ class RoadNameRenderer(Widget):
     if not self.road_name or not ui_state.road_name_toggle:
       return
 
-    text = self.road_name
-    text_size = measure_text_cached(self.font_demi, text, 46)
+    # Bound the glyph set before measuring a map-supplied string, including decomposed accents.
+    text = unicodedata.normalize("NFC", self.road_name[:128])
+    font = gui_app.road_name_font(text)
+    text_size = measure_text_cached(font, text, 46)
 
     padding = 40
     rect_width = max(200, min(text_size.x + padding, rect.width - 40))
@@ -48,9 +51,9 @@ class RoadNameRenderer(Widget):
     if text_size.x > max_text_width:
       while text_size.x > max_text_width and len(text) > 3:
         text = text[:-1]
-        text_size = measure_text_cached(self.font_demi, text + "...", 46)
+        text_size = measure_text_cached(font, text + "...", 46)
       text = text + "..."
 
-    sz = measure_text_cached(self.font_demi, text, 46)
+    sz = measure_text_cached(font, text, 46)
     origin = rl.Vector2(road_rect.x + road_rect.width / 2 - sz.x / 2, road_rect.y + road_rect.height / 2 - sz.y / 2)
-    rl.draw_text_ex(self.font_demi, text, origin, 46, 0, rl.Color(255, 255, 255, 200))
+    rl.draw_text_ex(font, text, origin, 46, 0, rl.Color(255, 255, 255, 200))
