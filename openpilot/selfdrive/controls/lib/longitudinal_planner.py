@@ -75,7 +75,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if reset_state:
       self.v_desired_filter.x = v_ego
       self.output_a_target = np.clip(sm['carState'].aEgo, ACCEL_MIN, ACCEL_MAX)
-      self.a_cruise = self.output_a_target
+      # the cruise law recovers slowly, starting it from hard braking keeps the car braking for seconds
+      self.a_cruise = max(self.output_a_target, a_cruise_min)
       self.accel_boost.reset()
       self.curve_speed.reset()
 

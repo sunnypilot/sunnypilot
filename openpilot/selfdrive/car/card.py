@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import time
 import threading
@@ -19,7 +20,7 @@ from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
-from openpilot.selfdrive.car.cruise import VCruiseHelper
+from openpilot.selfdrive.car.cruise import CRUISE_LONG_PRESS, IMPERIAL_INCREMENT, V_CRUISE_MAX, VCruiseHelper
 from openpilot.selfdrive.car.helpers import convert_to_capnp
 
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
@@ -71,7 +72,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'] + ['carControlSP', 'longitudinalPlanSP'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'] + ['carControlSP', 'longitudinalPlanSP', 'testJoystick'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'] + ['carParamsSP', 'carStateSP'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -80,6 +81,10 @@ class Car:
     self.CS_prev = car.CarState.new_message()
     self.CS_SP_prev = custom.CarStateSP.new_message()
     self.initialized_prev = False
+
+    self.joystick_speed_button = 0
+    self.joystick_speed_frames = 0
+    self.joystick_speed_allowed = False
 
     self.last_actuators_output = structs.CarControl.Actuators()
 
@@ -184,6 +189,31 @@ class Car:
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+  def update_joystick_v_cruise(self):
+    # set speed from the D-pad: 1 on press, to the next 5 while held. not a button event, those can engage
+    buttons = self.sm['testJoystick'].buttons
+    fresh = self.sm.recv_frame['testJoystick'] > 0 and (self.sm.frame - self.sm.recv_frame['testJoystick']) * DT_CTRL <= 0.2
+    button = int(buttons[3]) - int(buttons[4]) if fresh and len(buttons) > 4 else 0
+    enabled = self.sm['carControl'].enabled and self.CC_prev.enabled
+
+    if button != self.joystick_speed_button:
+      self.joystick_speed_frames = 0
+      self.joystick_speed_allowed = enabled
+    self.joystick_speed_button = button
+    self.joystick_speed_allowed &= enabled
+    if button == 0 or not self.joystick_speed_allowed or self.CP.pcmCruise or not self.v_cruise_helper.v_cruise_initialized:
+      return
+
+    v_cruise = self.v_cruise_helper.v_cruise_kph
+    increment = 1. if self.is_metric else IMPERIAL_INCREMENT
+    if self.joystick_speed_frames == 0:
+      v_cruise += button * increment
+    elif self.joystick_speed_frames % CRUISE_LONG_PRESS == 0:
+      steps = round(v_cruise / (5 * increment), 3)
+      v_cruise = (math.floor(steps) + 1 if button > 0 else math.ceil(steps) - 1) * 5 * increment
+    self.joystick_speed_frames += 1
+    self.v_cruise_helper.v_cruise_kph = min(max(round(v_cruise, 1), self.v_cruise_helper.v_cruise_min), V_CRUISE_MAX)
+
   def state_update(self) -> tuple[car.CarState, custom.CarStateSP, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
 
@@ -209,6 +239,7 @@ class Car:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
     self.v_cruise_helper.update_speed_limit_assist(self.is_metric, self.sm['longitudinalPlanSP'])
+    self.update_joystick_v_cruise()
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on

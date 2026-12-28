@@ -12,6 +12,11 @@ from openpilot.common.hardware import HARDWARE, PC
 from openpilot.tools.lib.kbhit import KBHit
 
 EXPO = 0.4
+MODEL_STEER_BUTTON = 'BTN_C'  # B with hid-generic
+MODEL_LONG_BUTTON = 'BTN_EAST'  # A with hid-generic
+SPEED_AXIS, DISTANCE_AXIS = 'ABS_HAT0Y', 'ABS_HAT0X'  # D-pad
+GAS_PULLED, GAS_RELEASED = 230, 12  # raw trigger values, out of 255
+STEER_FULL = 0.9  # steer output that counts as full, worn sticks do not reach 1.0
 
 
 class Keyboard:
@@ -22,7 +27,12 @@ class Keyboard:
                      'a': 'steer', 'd': 'steer'}
     self.axes_values = {'gb': 0., 'steer': 0.}
     self.axes_order = ['gb', 'steer']
+    self.connected = True
     self.cancel = False
+    self.speed_button = 0
+    self.model_steer = False
+    self.model_long = False
+    self.gas_armed = True
 
   def update(self):
     key = self.kb.getch().lower()
@@ -59,19 +69,33 @@ class Joystick:
     self.max_axis_value = {accel_axis: 255., steer_axis: 255.}
     self.axes_values = {accel_axis: 0., steer_axis: 0.}
     self.axes_order = [accel_axis, steer_axis]
+    self.connected = True
     self.cancel = False
+    self.speed_button = 0  # 1 while D-pad up is held, -1 for down
+    self.params = Params()
+
+    # the trigger range is learned, so no gas until it has been fully pulled and released once
+    self.model_steer = False  # toggled with MODEL_STEER_BUTTON
+    self.model_long = False  # toggled with MODEL_LONG_BUTTON
+    self.gas_pulled = False
+    self.gas_armed = False
 
   def update(self):
     try:
       joystick_event = get_gamepad()[0]
     except (OSError, UnpluggedError):
       self.axes_values = dict.fromkeys(self.axes_values, 0.)
+      self.speed_button = 0
+      self.connected = False
       return False
+    self.connected = True
 
     event = (joystick_event.code, joystick_event.state)
 
     # flip left trigger to negative accel
     if event[0] in self.flip_map:
+      self.gas_pulled |= event[1] >= GAS_PULLED
+      self.gas_armed |= self.gas_pulled and event[1] <= GAS_RELEASED
       event = (self.flip_map[event[0]], -event[1])
 
     if event[0] == self.cancel_button:
@@ -79,13 +103,31 @@ class Joystick:
         self.cancel = True
       elif event[1] == 0:   # state 0 is falling edge
         self.cancel = False
+    elif event[0] == MODEL_STEER_BUTTON:
+      if event[1] == 1:
+        self.model_steer = not self.model_steer
+    elif event[0] == MODEL_LONG_BUTTON:
+      if event[1] == 1:
+        self.model_long = not self.model_long
+    elif event[0] == SPEED_AXIS:
+      self.speed_button = -event[1]
+    elif event[0] == DISTANCE_AXIS:
+      if event[1] != 0:  # right follows further, selfdrived picks up the param
+        personality = self.params.get('LongitudinalPersonality', return_default=True)
+        self.params.put('LongitudinalPersonality', int(np.clip(personality + event[1], 0, 2)))
     elif event[0] in self.axes_values:
       self.max_axis_value[event[0]] = max(event[1], self.max_axis_value[event[0]])
       self.min_axis_value[event[0]] = min(event[1], self.min_axis_value[event[0]])
 
-      norm = -float(np.interp(event[1], [self.min_axis_value[event[0]], self.max_axis_value[event[0]]], [-1., 1.]))
+      gas_locked = event[0] == self.axes_order[0] and not self.gas_armed
+      min_value = -self.max_axis_value[event[0]] if gas_locked else self.min_axis_value[event[0]]
+      norm = -float(np.interp(event[1], [min_value, self.max_axis_value[event[0]]], [-1., 1.]))
+      if gas_locked:
+        norm = min(norm, 0.)
       norm = norm if abs(norm) > 0.03 else 0.  # center can be noisy, deadzone of 3%
       self.axes_values[event[0]] = EXPO * norm ** 3 + (1 - EXPO) * norm  # less action near center for fine control
+      if event[0] == self.axes_order[1]:
+        self.axes_values[event[0]] = float(np.clip(self.axes_values[event[0]] / STEER_FULL, -1., 1.))
     else:
       return False
     return True
@@ -104,7 +146,11 @@ def send_thread(joystick):
     joystick_msg.valid = True
     joystick_msg.testJoystick.axes = [joystick.axes_values[ax] for ax in joystick.axes_order]
 
-    pm.send('testJoystick', joystick_msg)
+    joystick_msg.testJoystick.buttons = [joystick.model_steer, joystick.gas_armed, joystick.model_long,
+                                         joystick.speed_button > 0, joystick.speed_button < 0]
+
+    if joystick.connected:
+      pm.send('testJoystick', joystick_msg)
 
     rk.keep_time()
 

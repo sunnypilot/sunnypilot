@@ -55,11 +55,17 @@ class AlertLayout(NamedTuple):
   icon: IconLayout | None
 
 
+def get_mici_alert() -> Alert | None:
+  # JoystickIndicator shows this without covering the road
+  alert = get_alert(ui_state.sm)
+  return None if alert is not None and alert.alert_type.startswith('joystickDebug/') else alert
+
+
 class AlertRenderer(Widget, SpeedLimitAlertRenderer):
   def __init__(self, alert_source: Callable[[], Alert | None] | None = None):
     Widget.__init__(self)
     SpeedLimitAlertRenderer.__init__(self)
-    self._alert_source = alert_source or (lambda: get_alert(ui_state.sm))
+    self._alert_source = alert_source or get_mici_alert
 
     self._alert_text1_label = UnifiedLabel(text="", font_size=ALERT_FONT_BIG, font_weight=FontWeight.DISPLAY, line_height=0.86,
                                            letter_spacing=ALERT_TITLE_LETTER_SPACING)

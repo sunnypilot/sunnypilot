@@ -12,7 +12,7 @@ from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
-from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, should_stop
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -29,6 +29,12 @@ State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 
+LongCtrlState = car.CarControl.Actuators.LongControlState
+
+JOYSTICK_MAX_LAT_ACCEL = 3.0
+JOYSTICK_STEER_OVERRIDE = 0.1  # stick past this takes over from the model
+JOYSTICK_GAS_OVERRIDE = 0.1  # gas past this takes over from the model
+
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
 
@@ -44,9 +50,15 @@ class Controls(ControlsExt):
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP, self.CP_SP)
 
+    self.joystick_mode = self.params.get_bool("JoystickDebugMode")
+    self.joystick_model_steer = False
+    self.joystick_steer = False
+    self.joystick_model_long = False
+
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext +
+                                  (['testJoystick'] if self.joystick_mode else []),
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -168,6 +180,58 @@ class Controls(ControlsExt):
 
     return CC, lac_log
 
+  def joystick_override(self, CC):
+    # the pad drives, unless the model is on for steering or gas and brake. the stick and the triggers override it
+    CS, ss, js = self.sm['carState'], self.sm['selfdriveState'], self.sm['testJoystick']
+    fresh = self.sm.recv_frame['testJoystick'] > 0 and (self.sm.frame - self.sm.recv_frame['testJoystick']) * DT_CTRL <= 0.2
+    gb, steer = js.axes if fresh and len(js.axes) == 2 else (0., 0.)
+    if fresh:  # the model keeps driving if the pad is lost
+      self.joystick_model_steer = len(js.buttons) > 0 and js.buttons[0]
+      self.joystick_model_long = len(js.buttons) > 2 and js.buttons[2]
+
+    actuators = CC.actuators
+    pad_accel = 4.0 * min(max(gb, -1.), 1.)
+    # gas never slows the model down and brake never eases its braking
+    joystick_long = not self.joystick_model_long or (gb >= JOYSTICK_GAS_OVERRIDE and pad_accel > actuators.accel) or \
+                    (gb < 0. and pad_accel < actuators.accel)
+    if not CC.longActive:
+      actuators.accel = 0.
+      CC.cruiseControl.resume = False
+    elif joystick_long:
+      model_stopping = self.joystick_model_long and pad_accel < 0. and self.LoC.long_control_state == LongCtrlState.stopping
+      actuators.accel = pad_accel
+      actuators.longControlState = LongCtrlState.stopping if model_stopping or should_stop(CS.vEgo, pad_accel) else LongCtrlState.pid
+      CC.cruiseControl.resume = pad_accel > 0.
+
+      # off makes the planner follow the actual speed, so the model takes over from there
+      self.LoC.reset()
+      self.LoC.long_control_state = LongCtrlState.off
+      self.LoC.last_output_accel = max(pad_accel, self.CP.stopAccel)
+    else:
+      actuators.longControlState = self.LoC.long_control_state
+
+    self.joystick_steer = not self.joystick_model_steer or abs(steer) >= JOYSTICK_STEER_OVERRIDE
+    if not self.joystick_steer:
+      return
+
+    lat_allowed = ss.active or (self.joystick_model_steer and self.lat_active)
+    CC.latActive = lat_allowed and not CS.steerFaultTemporary and not CS.steerFaultPermanent
+    lp = self.sm['vehicleParameters']
+    max_curvature = JOYSTICK_MAX_LAT_ACCEL / max(CS.vEgo ** 2, 5)
+    max_angle = math.degrees(self.VM.get_steer_from_curvature(max_curvature, CS.vEgo, lp.roll))
+    actuators.torque = min(max(steer, -1.), 1.) if CC.latActive else 0.
+    actuators.steeringAngleDeg, actuators.curvature = actuators.torque * max_angle, actuators.torque * -max_curvature
+
+    # hand back to the model from where the wheel is now
+    self.LaC.reset()
+    self.desired_curvature = self.curvature
+
+  def state_control_ext(self, sm):
+    CC_SP = super().state_control_ext(sm)
+    if self.joystick_steer:
+      CC_SP.params = [{'key': 'joystickSteer', 'value': b'1'}]
+    return CC_SP
+
   def publish(self, CC, lac_log):
     CS = self.sm['carState']
 
@@ -181,6 +245,9 @@ class Controls(ControlsExt):
     CC.cruiseControl.override = CC.enabled and not CC.longActive and (self.CP.openpilotLongitudinalControl or not self.CP_SP.pcmCruiseSpeed)
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
     CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
+
+    if self.joystick_mode:
+      self.joystick_override(CC)
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)
@@ -235,6 +302,9 @@ class Controls(ControlsExt):
       cs.lateralControlState.pidState = lac_log
     elif lat_tuning == 'torque':
       cs.lateralControlState.torqueState = lac_log
+
+    if self.joystick_mode:
+      cs.lateralControlState.init('debugState').active = self.joystick_model_steer
 
     self.pm.send('controlsState', dat)
 
