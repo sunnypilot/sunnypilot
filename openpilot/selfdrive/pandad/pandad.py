@@ -8,8 +8,10 @@ import subprocess
 
 from panda import Panda, PandaDFU, PandaProtocolMismatch, McuType, FW_PATH
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.gpio import gpio_set
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware.comma.pins import GPIO
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.pandad.rivian_long_flasher import flash_rivian_long
@@ -30,6 +32,14 @@ def reset_tici_panda() -> None:
     if check_panda_support(Panda.list()):
       return
     time.sleep(0.1)
+
+  # the panda and the modem sit behind this hub
+  if not os.path.exists("/sys/bus/usb/devices/1-1"):
+    cloudlog.warning("USB hub not found, resetting it")
+    gpio_set(GPIO.HUB_RST_N, False)
+    time.sleep(0.2)
+    gpio_set(GPIO.HUB_RST_N, True)
+    return
 
   cloudlog.info("No internal panda found, putting it into DFU")
   HARDWARE.recover_internal_panda()
