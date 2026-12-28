@@ -11,6 +11,7 @@ BLOCKED_PARAMS = {
   "BluetoothEnabled",
   "CompletedSunnylinkConsentVersion",
   "CompletedTrainingVersion",
+  "CompletedTrainingVersionSP",
   "DoReboot",  # manager exits at once, even onroad
   "DoShutdown",
   "DoUninstall",

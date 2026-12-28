@@ -1,3 +1,202 @@
+sunnypilot Version 2026.003.000 (2026-12-27)
+========================
+* What's Changed (sunnypilot/sunnypilot)
+  * MADS: add tests and prevent re-enable at standstill in Pause mode by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1871
+  * [tizi/tici] ui: Camera offset controls by @CHaucke89 in https://github.com/sunnypilot/sunnypilot/pull/1813
+  * SCC-M: fix operator precedence in quadratic roots by @0x3k in https://github.com/sunnypilot/sunnypilot/pull/1816
+  * Tesla: MADS Screen Activation by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/1808
+  * modeld_v2: Support Deep Models by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1887
+  * ui: use sunnypilot and sunnylink branding fonts by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1895
+  * [mici] ui: fix swipe-down in sunnylink and models panels by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1896
+  * Honda Clarity: brake hold fix by @mvl-boston in https://github.com/sunnypilot/sunnypilot/pull/1247
+  * Controls: Lateral Jerk Torque Controller by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/693
+  * offroad alerts: replace comma references with sunnypilot community and sunnylink by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1904
+  * ui: screensaver by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1551
+  * Controls: Road Edge Lane Change Controller by @rav4kumar in https://github.com/sunnypilot/sunnypilot/pull/1085
+  * ui: dismiss screensaver on wake instead of on awake transition by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1907
+  * modeld_v2: chestnut support by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/1894
+  * modeld_v2: fix features_buffer alignment for supercombo models by @Quantizr in https://github.com/sunnypilot/sunnypilot/pull/1918
+  * [TIZI/TICI] ui: fix missing model download status and rework status row by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1920
+  * LagdToggle: fix inverted get_lat_delay branches by @RWL-Dittrich in https://github.com/sunnypilot/sunnypilot/pull/1906
+  * models: add big model to default model resolution by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1929
+  * sunnylink: add model resolver by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1931
+  * List default big model name in UI when eGPU is active by @MarciMilligan in https://github.com/sunnypilot/sunnypilot/pull/1930
+  * [TIZI/TICI] ui: dynamic path width color by @granolaFPV in https://github.com/sunnypilot/sunnypilot/pull/1926
+  * alerts: add branch metadata to chestnut offroad warning by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1936
+  * [TIZI/TICI] ui: fix path width during gas and steering override by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1938
+  * [TIZI/TICI] ui: remove calibration reset dialog on model change by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1942
+  * models: fix sunnylink default model display and false big model re-downloading by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1941
+  * models: show big model list when Chestnut present by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1943
+  * models: use less strict chestnut detection state by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1948
+  * modeld_v2: spatial features by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/1934
+  * ui/models: handle missing files during cache size calculation by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1958
+  * models: fix current model not updating on chestnut status by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1959
+  * models: persist model selection per catalog across chestnut state changes by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1960
+  * [MICI] ui: four-state eGPU icon for non-default big models by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1945
+  * ui: fix scrolling label speed at non-60fps refresh rates by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1967
+  * [TIZI/TICI] sidebar: show eGPU icon when chestnut is present by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1968
+  * ui: use full big model failure detection for sidebar and home eGPU icons by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1969
+  * models: dual-slot backend (qcom/usbgpu) with ref-based downloads by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1966
+  * models: Model Selector upgrades by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1953
+  * [MICI] ui: move and restyle the sunnylink pill in settings by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/1972
+  * osm: support map deletion via sunnylink by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/1971
+  * chestnut: alert when big model ready by @royjr in https://github.com/sunnypilot/sunnypilot/pull/1947
+  * modeld_v2: big to small model fallback by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/1974
+  * modeld_v2: one dev warp and enqueue by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/1990
+  * modeld_v2: realize frames on npy -> amd by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/1993
+  * mici: add a clear cache button to the models panel by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2008
+  * camera offset: use real horizon for the shear center by @dzid26 in https://github.com/sunnypilot/sunnypilot/pull/2016
+  * modeld: set the valid flag on modelDataV2SP by @mpurnell1 in https://github.com/sunnypilot/sunnypilot/pull/2017
+  * models: don't freeze the ui on an unset LagdToggleDelay by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2026
+  * mici: add a refresh models button to the models panel by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2018
+  * Sunset Dynamic Experimental Mode (DEC) by @rav4kumar in https://github.com/sunnypilot/sunnypilot/pull/2056
+  * chestnut: show icon with mads engagement by @royjr in https://github.com/sunnypilot/sunnypilot/pull/1980
+  * bug: fix MADS no-entry alerts showing twice by @royjr in https://github.com/sunnypilot/sunnypilot/pull/1949
+  * modeld: set AM_PERF_LEVEL to high for perf by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2061
+  * mapd: fix mapd GPS position handling by @rav4kumar in https://github.com/sunnypilot/sunnypilot/pull/2064
+  * models: download whole-file artifacts with parallel byte ranges by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2051
+  * models: publish the download speed and derive the eta from it by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2052
+  * controls: decouple RELC from BSM blocking, allow nudge override by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2049
+  * Toyota TSS2: custom longitudinal tuning by @amzoo in https://github.com/sunnypilot/sunnypilot/pull/1774
+  * [TIZI/TICI] ui: fix steering arc by @royjr in https://github.com/sunnypilot/sunnypilot/pull/2078
+  * controls: Blendful lateral policy (alpha) by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2073
+  * models: explain why Blendful is unavailable by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2081
+  * sunnylink: send car capability fields by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2082
+  * sunnylink: gate steering arc toggle on MICI by @royjr in https://github.com/sunnypilot/sunnypilot/pull/2085
+  * modeld_v2: fix action curvature by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2091
+  * [models] Support major.minor versioning by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/2092
+  * modeld_v2: native QCOM reads frames in place by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2100
+  * models: resume an interrupted whole-file download where it stopped by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2013
+  * models: retry a failed transfer from its resume state, keep the failure on the row by @AmyJeanes in https://github.com/sunnypilot/sunnypilot/pull/2014
+  * hardwared: avoid params lock in 2 Hz loop by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2109
+  * MADS: pause when brake is already held by @jingshenSN2 in https://github.com/sunnypilot/sunnypilot/pull/2031
+  * [TIZI/TICI] ui: correctly show desired steer in dev ui for angle-based cars by @djh20 in https://github.com/sunnypilot/sunnypilot/pull/2099
+  * locationd: replace LLK with GPS fuser by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2112
+  * modeld_v2: custom model handling by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2097
+  * statsd: fix StatLogSP hang at exit by @nitrobass24 in https://github.com/sunnypilot/sunnypilot/pull/2118
+  * pandad: wait for non-empty CarParams by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2126
+  * models: bump small model to v27 & add sunnypilot models by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/2140
+  * NNLC: keep own PID in torque extension by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2125
+  * controls: optimize CPU on core 4 by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2146
+  * controls: torque lateral options only on torque-steered cars by @zephleggett in https://github.com/sunnypilot/sunnypilot/pull/2102
+  * controls: default torque tune to v1 by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2169
+  * ui: remove blendful pill by @nayan8teen in https://github.com/sunnypilot/sunnypilot/pull/2172
+  * AGNOS 20.8-sunnypilot.1 by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2177
+  * longcontrol: debounce stop release by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2178
+  * toyota: add Enhanced Blind Spot Monitoring toggle by @rav4kumar in https://github.com/sunnypilot/sunnypilot/pull/2069
+  * sunnylinkd: reconnect right away on network change by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2182
+  * params: fix use-after-free in params_keys_by_flag breaking BackupManagerSP by @suburbazine in https://github.com/sunnypilot/sunnypilot/pull/2186
+  * modeld_v2: hypothetical state pairs fix by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2188
+  * modeld_v2: initialize actual_camera_offset on first load_offset by @jrneulight in https://github.com/sunnypilot/sunnypilot/pull/2197
+  * modeld_v2: clear stale turn desire by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2205
+  * modeld: use LagdToggle delay by @ejtastad in https://github.com/sunnypilot/sunnypilot/pull/2206
+  * modeld_v2/helpers: no reserve memory mapping by @jchristman75 in https://github.com/sunnypilot/sunnypilot/pull/2209
+  * modeld_v2: Convert different JIT idx formats by @Discountchubbs in https://github.com/sunnypilot/sunnypilot/pull/2215
+  * modeld_v2: clear turn desire on chestnut GPU by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2217
+  * chestnut: point release alert to staging-chestnut by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2219
+  * ui: add sunnypilot training guides by @sunnyhaibin in https://github.com/sunnypilot/sunnypilot/pull/2224
+* What's Changed (sunnypilot/opendbc)
+  * Honda: Update Clarity specs by @roenthomas in https://github.com/sunnypilot/opendbc/pull/339
+  * Nissan: fix DBC offset for cluster speed signal by @Sathans in https://github.com/sunnypilot/opendbc/pull/444
+  * Honda: enable all-speed long control for `GasInterceptor` cars by @mvl-boston in https://github.com/sunnypilot/opendbc/pull/385
+  * Hyundai Longitudinal: dynamic → minimal long tune by @Discountchubbs in https://github.com/sunnypilot/opendbc/pull/420
+  * HKG: add KIA_SPORTAGE_5TH_GEN (NQ5) to CANFD_FUZZY_WHITELIST by @syrull in https://github.com/sunnypilot/opendbc/pull/427
+  * Nissan: Update `LEAF_IC` configuration by @Sathans in https://github.com/sunnypilot/opendbc/pull/433
+  * Nissan Leaf: fix cancel button via CRUISE_THROTTLE forwarding by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/488
+  * Rivian: remove leftover 0.5 scaling on radar yRel by @lukasloetkolben in https://github.com/sunnypilot/opendbc/pull/492
+  * Tesla: MADS Screen Button Settings by @AmyJeanes in https://github.com/sunnypilot/opendbc/pull/459
+  * Tesla: default MADS Screen Activation to Off by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/504
+  * Nissan: rework CRUISE_THROTTLE message handling by @downquark7 in https://github.com/sunnypilot/opendbc/pull/340
+  * Honda Nidec Hybrid: set `blockPcmEnable` brake hold for non Gas Interceptor by @mvl-boston in https://github.com/sunnypilot/opendbc/pull/314
+  * Honda: add firmware for City 7G 2025 by @baninfelipe in https://github.com/sunnypilot/opendbc/pull/487
+  * HKG: enable longitudinal for Kia Optima Hybrid facelift by @bojane in https://github.com/sunnypilot/opendbc/pull/473
+  * Hyundai CAN: add missing sport gear for CF_Lvr_Gear by @royjr in https://github.com/sunnypilot/opendbc/pull/398
+  * GM: disable Non-ACC CAN fingerprints to prevent ACC platform collisions by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/507
+  * Revert "dashcam prius with swapped steering rack (#3574)" by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/514
+  * Toyota TSS2: custom longitudinal tuning by @amzoo in https://github.com/sunnypilot/opendbc/pull/440
+  * Hyundai: Car Port for Venue Non-SCC 2021 by @Undercook3d in https://github.com/sunnypilot/opendbc/pull/475
+  * Nissan: Intelligent Cruise Button Management (ICBM) support by @downquark7 in https://github.com/sunnypilot/opendbc/pull/342
+  * Ram: Car Port for HD 2024 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/538
+  * safety: update MADS state once per RX frame by @infiniteCable2 in https://github.com/sunnypilot/opendbc/pull/516
+  * Hyundai: Car Port for Sonata Hybrid 2024-26 by @royjr in https://github.com/sunnypilot/opendbc/pull/539
+  * Hyundai CAN FD Longitudinal: enable for ccNC/ccIC camera-SCC platforms by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/545
+  * Hyundai CAN FD ccNC: suppress break alert by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/549
+  * Hyundai CAN FD ccNC: Big Beautiful Icons by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/547
+  * Hyundai: Car Port for Tucson Hybrid 2025-26 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/550
+  * Hyundai: Car Port for Kia Carnival Hybrid 2025-26 by @nayan8teen in https://github.com/sunnypilot/opendbc/pull/551
+  * HKG: Add FW versions for Kia Seltos 2023 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/552
+  * Hyundai: Car Port for Kona 2024-25 by @caeksec in https://github.com/sunnypilot/opendbc/pull/461
+  * Hyundai CAN FD ccNC: own MDPS counter for camera by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/555
+  * Hyundai: Add FW versions for Kona 2024-25 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/556
+  * HKG: add FW versions for Kia Niro Plus EV 2024 by @Akarow77 in https://github.com/sunnypilot/opendbc/pull/499
+  * Hyundai: add Kona EV EUR RHD camera FW by @mi9tchy in https://github.com/sunnypilot/opendbc/pull/515
+  * Hyundai: Car Port for Sonata 2024-26 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/558
+  * Hyundai: Car Port for Kona Hybrid 2024-26 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/561
+  * Hyundai: add 2023 Tucson Plug-in Hybrid camera FW by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/568
+  * safety: reset heartbeat mismatches on engage by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/562
+  * Hyundai CAN: EV motor signals by @Discountchubbs in https://github.com/sunnypilot/opendbc/pull/542
+  * Hyundai: add 2025 Tucson Hybrid EUR camera FW by @chenweichiang in https://github.com/sunnypilot/opendbc/pull/537
+  * Hyundai: Car Port for Tucson 2025-26 by @aortmann in https://github.com/sunnypilot/opendbc/pull/570
+  * Hyundai: Car Port for Kia Sorento 2024-25 by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/577
+  * Hyundai: Kia Sorento 2024 (Middle East, non-HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/578
+  * Tesla: add fingerprint for Model 3 Performance HW4 by @Hermes663 in https://github.com/sunnypilot/opendbc/pull/580
+  * HKG: Car Port for Kia K5 2025-26 (without HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/586
+  * VW: Intelligent Cruise Button Management (ICBM) + Coarse support by @HazZelnutz in https://github.com/sunnypilot/opendbc/pull/376
+  * Hyundai CAN FD ccNC: HUD clean up by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/590
+  * Hyundai: Car Port for Ioniq 5 N 2024-25 (with HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/596
+  * toyota: enhanced BSM via diagnostic polling by @rav4kumar in https://github.com/sunnypilot/opendbc/pull/502
+  * HKG: Car Port for Kia Carnival 2025-26 (without HDA II) by @jakeloggins in https://github.com/sunnypilot/opendbc/pull/592
+  * HKG: Car Port for Kia K4 2025-26 (without HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/597
+  * Hyundai: Tucson Plug-in Hybrid 2025 Canada FW by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/612
+  * Hyundai: Tucson Plug-in Hybrid 2025 Canada FW by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/613
+  * Hyundai: Tucson Plug-in Hybrid 2026 FW by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/615
+  * Hyundai CAN FD ccNC: own cluster/button counters by @winstar0070 in https://github.com/sunnypilot/opendbc/pull/525
+  * Hyundai: Car Port for Kona Electric 2024-26 (without HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/564
+  * Hyundai: Ioniq 5 N e-shift gear counts as drivable by @mrscoopman in https://github.com/sunnypilot/opendbc/pull/606
+  * Hyundai: bump Kona Electric support to 2027 (without HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/629
+  * Hyundai: add FW for 2022 Tucson by @alanbixby in https://github.com/sunnypilot/opendbc/pull/609
+  * volkswagen: add Transporter T6.1 (California) firmware fingerprint by @rafaelcastillolopez in https://github.com/sunnypilot/opendbc/pull/528
+  * HKG: Car Port for Kia Carnival 2025 (with HDA II, Australia only) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/575
+  * HKG: Car Port for Kia Niro EV 2025 (with HDA II) by @sunnyhaibin in https://github.com/sunnypilot/opendbc/pull/633
+* New Contributors (sunnypilot/sunnypilot)
+  * @0x3k made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1816
+  * @Quantizr made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1918
+  * @RWL-Dittrich made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1906
+  * @MarciMilligan made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1930
+  * @granolaFPV made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1926
+  * @nitrobass24 made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2074
+  * @amzoo made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/1774
+  * @jingshenSN2 made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2031
+  * @djh20 made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2099
+  * @suburbazine made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2186
+  * @jrneulight made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2197
+  * @ejtastad made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2206
+  * @jchristman75 made their first contribution in https://github.com/sunnypilot/sunnypilot/pull/2209
+* Full Changelog: https://github.com/sunnypilot/sunnypilot/compare/v2026.002.005...v2026.003.000
+************************
+* Synced with commaai's openpilot (v1.0)
+  * master commit 5df3948e31e94c423a7402d06a19d7c3cf64383d (December 15, 2026)
+* Autospeed
+  * On supported cars, openpilot will intelligently decide what speed to drive based on the scene, including:
+    * stopping at red lights, and going at green lights
+    * slowing down for curves
+    * adjusting speed based on surrounding traffic
+  * This behavior was previously available with openpilot's "Experimental mode", but is now out of beta and always enabled
+  * With openpilot deciding the speed to drive, the set speed is treated as a maximum speed openpilot will not exceed
+* Driving personalities retuned to be more distinct
+* Always-on sleep detection
+* Improved comma four UI
+* Romanian translation thanks to adriantabirta!
+* New driving model
+  * Big model with 880M parameters
+* Support for big models running on an external GPU
+* Live stream cameras from comma connect
+* Generate dashcam clips from comma connect
+* Remote comma body control from comma connect
+* New alert sounds
+* CUPRA Born 2021-2023 support thanks to DaHansi!
+* Volkswagen ID.4 2021-2025 support thanks to DaHansi!
+
 sunnypilot Version 2026.002.000 (2026-06-28)
 ========================
 * What's Changed (sunnypilot/sunnypilot)
