@@ -146,12 +146,20 @@ class Uploader:
       path=key,
       access_token=self.api.get_token(),
     )
-    if url_resp.status_code == 412:
+    # Let upload() handle refusals and the existing 412 skip without trusting their bodies.
+    if url_resp is None or url_resp.status_code not in (200, 201):
       return url_resp
 
-    url_resp_json = json.loads(url_resp.text)
-    url = url_resp_json['url']
-    headers = url_resp_json['headers']
+    try:
+      url_resp_json = json.loads(url_resp.text)
+    except json.JSONDecodeError:
+      return None
+    if not isinstance(url_resp_json, dict):
+      return None
+    url = url_resp_json.get('url')
+    headers = url_resp_json.get('headers')
+    if not isinstance(url, str) or not url.strip() or not isinstance(headers, dict):
+      return None
     cloudlog.debug("sunnylink upload_url %s | Headers: %s", url, headers)
 
     if fake_upload:
@@ -206,7 +214,7 @@ class Uploader:
       elif stat is not None:  # 401, 403... Not sure why they were up to begin with
         success = False
         cloudlog.event("upload_failed with content", stat=stat, exc=last_exc, key=key, fn=fn, sz=sz, network_type=network_type, metered=metered,
-                       error=stat.content.decode("utf-8"))
+                       error=stat.content.decode("utf-8", errors="replace"))
       else:
         success = False
         cloudlog.event("upload_failed", stat=stat, exc=last_exc, key=key, fn=fn, sz=sz, network_type=network_type, metered=metered)
