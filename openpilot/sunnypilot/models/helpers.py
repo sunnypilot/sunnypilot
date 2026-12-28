@@ -5,11 +5,16 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+import ctypes.util
+import functools
 import hashlib
 import os
+import subprocess
+import sys
 import numpy as np
 
 from openpilot.cereal import custom
+from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
@@ -26,6 +31,24 @@ ACTIVE_BUNDLE_KEYS = {
   "chestnut": "ModelManager_ActiveBundleChestnut",
 }
 _LAST_VALIDATED_RAW: dict[str, dict | None] = {}
+
+
+@functools.cache
+def cuda_present() -> bool:
+  return not COMMA_HARDWARE and ctypes.util.find_library("cuda") is not None
+
+
+def probe_chestnut_vendor(params: Params) -> bool:
+  # libusb keeps the bridge claimed until its process exits, so a child reads the gpu behind it and modeld opens it later
+  try:
+    vendor = subprocess.run([sys.executable, "-m", "openpilot.sunnypilot.models.helpers"], capture_output=True, text=True, timeout=30, check=True)
+  except Exception:
+    cloudlog.exception("chestnut vendor probe failed")
+    return False
+  if (nvidia := vendor.stdout.strip() == "0x10de") != params.get_bool("ChestnutNvidia"):
+    params.put_bool("ChestnutNvidia", nvidia)
+    _LAST_VALIDATED_RAW.clear()  # the same ref names another catalog's artifacts now
+  return True
 
 
 def _compute_hash(file_path: str) -> str | None:
@@ -207,3 +230,9 @@ def plan_x_idxs_helper(constants, plan, model_output) -> list[float]:
       next_x_val - current_x_val) > 1e-9 else float('nan')
     LINE_T_IDXS[xidx] = p * constants.T_IDXS[tidx + 1] + (1 - p) * constants.T_IDXS[tidx]
   return LINE_T_IDXS
+
+
+if __name__ == "__main__":  # probe_chestnut_vendor's child
+  from tinygrad.runtime.support.system import USBPCIDevice
+  from tinygrad.runtime.support.usb import USB3
+  print(f"{USBPCIDevice('CHESTNUT', *(USB3.list_devices(0xADD1, 0x0001) + USB3.list_devices(0x3801, 0x0001))[0]).read_config(0, 2):#x}")
