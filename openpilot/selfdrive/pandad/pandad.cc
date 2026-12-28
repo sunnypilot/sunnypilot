@@ -4,6 +4,7 @@
 #include <bitset>
 #include <cassert>
 #include <cerrno>
+#include <filesystem>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -235,6 +236,17 @@ std::optional<bool> send_panda_states(PubMaster *pm, Panda *panda, bool is_onroa
   return ignition_local;
 }
 
+// the comma three panda can't measure the input voltage, a bogus low reading shuts the device down offroad
+static int read_ina231(const std::string &file) {
+  static std::string dir;
+  if (dir.empty()) {
+    for (const auto &d : std::filesystem::directory_iterator("/sys/class/hwmon")) {
+      if (util::strip(util::read_file(d.path() / "name")) == "ina231") dir = d.path();
+    }
+  }
+  return std::atoi(util::read_file(dir + "/" + file).c_str());
+}
+
 void send_peripheral_state(Panda *panda, PubMaster *pm) {
   auto health_opt = panda->get_state();
   if (!health_opt) {
@@ -249,8 +261,9 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   ps.setPandaType(panda->hw_type);
 
   health_t health = *health_opt;
-  ps.setVoltage(health.voltage_pkt);
-  ps.setCurrent(health.current_pkt);
+  const bool is_dos = panda->hw_type == cereal::PandaState::PandaType::DOS;
+  ps.setVoltage(is_dos ? read_ina231("in1_input") : health.voltage_pkt);
+  ps.setCurrent(is_dos ? read_ina231("curr1_input") : health.current_pkt);
 
   uint16_t fan_speed_rpm = panda->get_fan_speed();
   ps.setFanSpeedRpm(fan_speed_rpm);
@@ -367,7 +380,7 @@ void pandad_run(Panda *panda) {
   bool always_offroad = false;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
-  while (!do_exit) {
+  while (!do_exit && panda->connected()) {
     can_recv(panda, &pm);
 
     // Process peripheral state at 20 Hz
@@ -405,6 +418,11 @@ void pandad_run(Panda *panda) {
     }
 
     rk.keepTime();
+  }
+
+  if (!panda->connected()) {
+    LOGE("lost panda, exiting");
+    do_exit = true;  // for the send thread
   }
 
   // Close relay on exit to prevent a fault

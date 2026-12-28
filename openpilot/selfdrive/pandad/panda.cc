@@ -2,9 +2,7 @@
 
 #include <unistd.h>
 
-#include <algorithm>
 #include <cassert>
-#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -15,89 +13,18 @@
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
-namespace {
-
-// Legacy health_t wire layout (version 16) emitted by unmodified comma 3 (dos, STM32F413) v0.10.0 firmware.
-// Pure telemetry struct unpacker: keeps MCU firmware and safety code completely untouched.
-struct __attribute__((packed)) health_v16_t {
-  uint32_t uptime_pkt;
-  uint32_t voltage_pkt;
-  uint32_t current_pkt;
-  uint32_t safety_tx_blocked_pkt;
-  uint32_t safety_rx_invalid_pkt;
-  uint32_t tx_buffer_overflow_pkt;
-  uint32_t rx_buffer_overflow_pkt;
-  uint32_t faults_pkt;
-  uint8_t ignition_line_pkt;
-  uint8_t ignition_can_pkt;
-  uint8_t controls_allowed_pkt;
-  uint8_t car_harness_status_pkt;
-  uint8_t safety_mode_pkt;
-  uint16_t safety_param_pkt;
-  uint8_t fault_status_pkt;
-  uint8_t power_save_enabled_pkt;
-  uint8_t heartbeat_lost_pkt;
-  uint16_t alternative_experience_pkt;
-  float interrupt_load_pkt;
-  uint8_t fan_power;
-  uint8_t safety_rx_checks_invalid_pkt;
-  uint16_t spi_error_count_pkt;
-  uint8_t fan_stall_count;
-  uint16_t sbu1_voltage_mV;
-  uint16_t sbu2_voltage_mV;
-  uint8_t som_reset_triggered;
-};
-static_assert(sizeof(health_v16_t) == 58, "health_v16_t size mismatch");
-
-health_t translate_health_v16(const health_v16_t &v16) {
-  health_t h = {};
-  h.uptime_pkt = v16.uptime_pkt;
-  h.voltage_pkt = static_cast<uint16_t>(std::min<uint32_t>(v16.voltage_pkt, 0xFFFFU));
-  h.current_pkt = static_cast<uint16_t>(std::min<uint32_t>(v16.current_pkt, 0xFFFFU));
-  h.safety_tx_blocked_pkt = v16.safety_tx_blocked_pkt;
-  h.safety_rx_invalid_pkt = v16.safety_rx_invalid_pkt;
-  h.tx_buffer_overflow_pkt = v16.tx_buffer_overflow_pkt;
-  h.rx_buffer_overflow_pkt = v16.rx_buffer_overflow_pkt;
-  h.faults_pkt = v16.faults_pkt;
-  h.flags_pkt = 0U;
-  if (v16.ignition_line_pkt)            h.flags_pkt |= HEALTH_FLAG_IGNITION_LINE;
-  if (v16.ignition_can_pkt)             h.flags_pkt |= HEALTH_FLAG_IGNITION_CAN;
-  if (v16.controls_allowed_pkt)         h.flags_pkt |= HEALTH_FLAG_CONTROLS_ALLOWED;
-  if (v16.power_save_enabled_pkt)       h.flags_pkt |= HEALTH_FLAG_POWER_SAVE_ENABLED;
-  if (v16.heartbeat_lost_pkt)           h.flags_pkt |= HEALTH_FLAG_HEARTBEAT_LOST;
-  if (v16.safety_rx_checks_invalid_pkt) h.flags_pkt |= HEALTH_FLAG_SAFETY_RX_CHECKS_INVALID;
-  if (v16.som_reset_triggered)          h.flags_pkt |= HEALTH_FLAG_SOM_RESET_TRIGGERED;
-  h.car_harness_status_pkt = v16.car_harness_status_pkt;
-  h.safety_mode_pkt = v16.safety_mode_pkt;
-  h.safety_param_pkt = v16.safety_param_pkt;
-  h.fault_status_pkt = v16.fault_status_pkt;
-  h.alternative_experience_pkt = v16.alternative_experience_pkt;
-  h.interrupt_load_pkt = static_cast<uint8_t>(std::clamp(v16.interrupt_load_pkt, 0.0f, 1.0f) * 255.0f + 0.5f);
-  h.fan_power = v16.fan_power;
-  h.spi_error_count_pkt = v16.spi_error_count_pkt;
-  h.sbu1_voltage_mV = v16.sbu1_voltage_mV;
-  h.sbu2_voltage_mV = v16.sbu2_voltage_mV;
-  h.sound_output_level_pkt = 0U;
-  h.temperature_pkt = 0U;
-  return h;
+// the comma three panda is on USB
+static bool is_tici() {
+  return Hardware::get_device_type() == cereal::InitData::DeviceType::TICI;
 }
 
-}  // namespace
-
 Panda::Panda(std::string serial) {
-#ifndef __APPLE__
-  if (Hardware::get_device_type() != cereal::InitData::DeviceType::TICI && util::file_exists("/dev/spidev0.0")) {
-    try {
-      handle = std::make_unique<PandaSpiHandle>(serial);
-      LOGW("connected to %s over SPI", handle->hw_serial.c_str());
-    } catch (std::exception &e) {
-      handle.reset();
-    }
-  }
-#endif
-  if (!handle) {
+  if (is_tici()) {
     handle = std::make_unique<PandaUsbHandle>(serial);
-    LOGW("connected to %s over USB", handle->hw_serial.c_str());
+    LOGW("connected to %s over USB", serial.c_str());
+  } else {
+    handle = std::make_unique<PandaSpiHandle>(serial);
+    LOGW("connected to %s over SPI", serial.c_str());
   }
 
   hw_type = get_hw_type();
@@ -109,18 +36,7 @@ std::string Panda::hw_serial() {
 }
 
 std::vector<std::string> Panda::list() {
-  std::vector<std::string> serials;
-#ifndef __APPLE__
-  if (Hardware::get_device_type() != cereal::InitData::DeviceType::TICI && util::file_exists("/dev/spidev0.0")) {
-    serials = PandaSpiHandle::list();
-  }
-#endif
-  for (const auto &s : PandaUsbHandle::list()) {
-    if (std::find(serials.begin(), serials.end(), s) == serials.end()) {
-      serials.push_back(s);
-    }
-  }
-  return serials;
+  return is_tici() ? PandaUsbHandle::list() : PandaSpiHandle::list();
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {
@@ -134,11 +50,9 @@ void Panda::set_alternative_experience(uint16_t alternative_experience, uint16_t
 std::string Panda::serial_read(int port_number) {
   std::string ret;
   char buffer[USBPACKET_MAX_SIZE] = {};
-  // Stock v0.10.0 comma 3 (dos) firmware uses 0xe0 (UART read) rather than 0xb6 (UART-less debug log read).
-  const uint8_t req = (hw_type == cereal::PandaState::PandaType::DOS) ? 0xe0 : 0xb6;
 
   while (true) {
-    int bytes_read = handle->control_read(req, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
+    int bytes_read = handle->control_read(0xb6, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
     if (bytes_read <= 0) {
       break;
     }
@@ -171,11 +85,6 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 }
 
 std::optional<health_t> Panda::get_state() {
-  if (hw_type == cereal::PandaState::PandaType::DOS) {
-    health_v16_t v16 = {};
-    int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&v16, sizeof(v16));
-    return (err >= static_cast<int>(sizeof(v16))) ? std::make_optional(translate_health_v16(v16)) : std::nullopt;
-  }
   health_t health {0};
   int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&health, sizeof(health));
   return err >= 0 ? std::make_optional(health) : std::nullopt;
@@ -200,10 +109,6 @@ std::optional<std::vector<uint8_t>> Panda::get_firmware_version() {
 
 
 bool Panda::up_to_date() {
-  if (hw_type == cereal::PandaState::PandaType::DOS) {
-    LOGW("legacy comma 3 (dos) panda: keeping unmodified stock F4 firmware");
-    return true;
-  }
   if (auto fw_sig = get_firmware_version()) {
     for (auto fn : { "panda.bin.signed", "panda_h7.bin.signed" }) {
       auto content = util::read_file(std::string("../../../panda/board/obj/") + fn);
@@ -227,9 +132,6 @@ void Panda::send_heartbeat(bool engaged, bool engaged_mads) {
 
 
 void Panda::set_can_fd_auto(uint16_t bus, bool enabled) {
-  if (hw_type == cereal::PandaState::PandaType::DOS) {
-    return;
-  }
   handle->control_write(0xe8, bus, enabled);
 }
 
@@ -310,6 +212,10 @@ bool Panda::can_receive(std::vector<can_frame>& out_vec) {
     ret = unpack_can_buffer(receive_buffer, receive_buffer_size, out_vec);
   }
   return ret;
+}
+
+bool Panda::connected() {
+  return handle->connected;
 }
 
 void Panda::can_reset_communications() {

@@ -57,8 +57,6 @@ void branchMigration() {
   if (device_type == cereal::InitData::DeviceType::TICI) {
     if (std::find(tici_prebuilt_branches.begin(), tici_prebuilt_branches.end(), BRANCH_STR) != tici_prebuilt_branches.end()) {
       migrated_branch = "release-tici";
-    } else if (BRANCH_STR == "master") {
-      migrated_branch = "master-tici";
     }
   } else if (device_type == cereal::InitData::DeviceType::TIZI) {
     if (BRANCH_STR == "release3") {
@@ -134,12 +132,10 @@ int doInstall() {
   }
 }
 
-const std::string GIT_NOLFS = "-c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.required=false";
-
 int freshClone() {
   LOGD("Doing fresh clone");
-  std::string cmd = util::string_format("git %s -c submodule.tinygrad.update=none clone --progress %s -b %s --depth=1 --recurse-submodules %s 2>&1",
-                                        GIT_NOLFS.c_str(), GIT_URL.c_str(), migrated_branch.c_str(), TMP_INSTALL_PATH);
+  std::string cmd = util::string_format("git -c submodule.tinygrad.update=none clone --progress %s -b %s --depth=1 --recurse-submodules %s 2>&1",
+                                        GIT_URL.c_str(), migrated_branch.c_str(), TMP_INSTALL_PATH);
   return executeGitCommand(cmd);
 }
 
@@ -193,10 +189,10 @@ void cloneFinished(int exitCode) {
   // ensure correct branch is checked out
   int err = chdir(TMP_INSTALL_PATH);
   assert(err == 0);
-  run(("git " + GIT_NOLFS + " checkout " + migrated_branch).c_str());
-  run(("git " + GIT_NOLFS + " reset --hard origin/" + migrated_branch).c_str());
-  run(("git " + GIT_NOLFS + " -c 'remote.origin.fetch=^refs/heads/*' submodule update --init --depth 1 -- tinygrad_repo").c_str());
-  run(("git " + GIT_NOLFS + " submodule update --init").c_str());
+  run(("git checkout " + migrated_branch).c_str());
+  run(("git reset --hard origin/" + migrated_branch).c_str());
+  run("git -c 'remote.origin.fetch=^refs/heads/*' submodule update --init --depth 1 -- tinygrad_repo");
+  run("git submodule update --init");
   if (!util::check_output("git ls-files ':(attr:filter=lfs)'").empty()) {
     run(util::file_exists("tools/lfs.sh") ? "./tools/lfs.sh pull" : "git lfs pull");
   }

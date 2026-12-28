@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-from __future__ import annotations
-
 import sys
 import hashlib
 import json
@@ -9,44 +7,23 @@ import os
 import struct
 import subprocess
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Generator
 
-try:
-  import requests
-  DOWNLOAD_EXCEPTIONS: tuple[type[BaseException], ...] = (
-    requests.exceptions.RequestException,
-    urllib.error.URLError,
-    TimeoutError,
-    OSError,
-  )
-except ImportError:
-  requests = None  # type: ignore[assignment]
-  DOWNLOAD_EXCEPTIONS = (urllib.error.URLError, TimeoutError, OSError)
+import requests
 
 SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
-AGNOS_TICI_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos_tici.json"
-TICI_ALLOWED_PARTITIONS = frozenset({"boot", "system"})
+AGNOS_TICI_MANIFEST_FILE = "openpilot/common/hardware/comma/agnos_tici.json"
+TICI_PARTITIONS = {"boot", "system"}
 
 
 class StreamingDecompressor:
   def __init__(self, url: str) -> None:
     self.buf = b""
-    self._urllib_resp = None
 
-    if requests is not None:
-      self.req = requests.get(url, stream=True, headers={'Accept-Encoding': 'identity'}, timeout=60)
-      self.it = self.req.iter_content(chunk_size=1024 * 1024)
-    else:
-      self.req = None
-      req = urllib.request.Request(url, headers={'Accept-Encoding': 'identity', 'User-Agent': 'agnos-updater'})
-      resp = urllib.request.urlopen(req, timeout=60)
-      self._urllib_resp = resp
-      self.it = iter(lambda: resp.read(1024 * 1024), b"")
-
+    self.req = requests.get(url, stream=True, headers={'Accept-Encoding': 'identity'}, timeout=60)
+    self.it = self.req.iter_content(chunk_size=1024 * 1024)
     self.decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_AUTO)
     self.eof = False
     self.sha256 = hashlib.sha256()
@@ -54,15 +31,12 @@ class StreamingDecompressor:
   def read(self, length: int) -> bytes:
     while len(self.buf) < length and not self.eof:
       if self.decompressor.needs_input:
-        if self.req is not None:
-          self.req.raise_for_status()
+        self.req.raise_for_status()
 
         try:
           compressed = next(self.it)
         except StopIteration:
           self.eof = True
-          if self._urllib_resp is not None:
-            self._urllib_resp.close()
           break
       else:
         compressed = b''
@@ -71,8 +45,6 @@ class StreamingDecompressor:
 
       if self.decompressor.eof:
         self.eof = True
-        if self._urllib_resp is not None:
-          self._urllib_resp.close()
         break
 
     result = self.buf[:length]
@@ -238,64 +210,23 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
       out.write(partition['hash_raw'].lower().encode())
 
 
-def _is_tici() -> bool:
-  try:
-    with open("/sys/firmware/devicetree/base/model") as f:
-      return "tici" in f.read().strip("\x00")
-  except OSError:
-    return False
+def is_tici() -> bool:
+  with open("/sys/firmware/devicetree/base/model") as f:
+    return "comma tici" in f.read()
 
 
-def _validate_tici_manifest(manifest_path: str, cloudlog=None) -> list[dict]:
-  def _reject(msg: str) -> RuntimeError:
-    if cloudlog is not None:
-      cloudlog.error(msg)
-    return RuntimeError(msg)
+def load_manifest(manifest_path: str) -> list[dict]:
+  with open(manifest_path) as f:
+    update = json.load(f)
 
-  try:
-    with open(manifest_path) as f:
-      update = json.load(f)
-  except (OSError, json.JSONDecodeError) as e:
-    raise _reject(f"Refusing AGNOS OTA on comma 3 (tici): failed to load manifest '{manifest_path}': {e}") from e
-
-  if not isinstance(update, list) or len(update) == 0:
-    raise _reject(f"Refusing AGNOS OTA on comma 3 (tici): manifest '{manifest_path}' must be a non-empty list")
-
-  disallowed = []
-  non_ab = []
-  for idx, partition in enumerate(update):
-    if not isinstance(partition, dict):
-      raise _reject(f"Refusing AGNOS OTA on comma 3 (tici): manifest entry {idx} in '{manifest_path}' is not an object")
-    name = partition.get("name")
-    if not isinstance(name, str) or name not in TICI_ALLOWED_PARTITIONS:
-      disallowed.append(repr(name))
-    if partition.get("has_ab") is not True:
-      non_ab.append(repr(name))
-
-  if disallowed:
-    raise _reject(
-      f"Refusing AGNOS OTA on comma 3 (tici): manifest '{manifest_path}' contains disallowed partitions " +
-      f"{', '.join(disallowed)} (allowed: {sorted(TICI_ALLOWED_PARTITIONS)}); set ALLOW_TICI_AGNOS_OTA=1 to override"
-    )
-
-  if non_ab:
-    raise _reject(
-      f"Refusing AGNOS OTA on comma 3 (tici): manifest '{manifest_path}' contains non-A/B partitions " +
-      f"{', '.join(non_ab)}; set ALLOW_TICI_AGNOS_OTA=1 to override"
-    )
-
+  # the comma three has different bootloaders, the ones for the comma 3X and four brick it
+  if is_tici() and (extra := {p['name'] for p in update} - TICI_PARTITIONS):
+    raise RuntimeError(f"{manifest_path} is not for the comma three: {sorted(extra)}")
   return update
 
 
-def _load_manifest(manifest_path: str, cloudlog=None) -> list[dict]:
-  if _is_tici() and os.environ.get("ALLOW_TICI_AGNOS_OTA") != "1":
-    return _validate_tici_manifest(manifest_path, cloudlog)
-  with open(manifest_path) as f:
-    return json.load(f)
-
-
 def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
-  update = _load_manifest(manifest_path, cloudlog)
+  update = load_manifest(manifest_path)
   for partition in update:
     if not partition.get('full_check', False):
       clear_partition_hash(target_slot_number, partition)
@@ -310,7 +241,7 @@ def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
 
 
 def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, standalone=False) -> None:
-  update = _load_manifest(manifest_path, cloudlog)
+  update = load_manifest(manifest_path)
 
   cloudlog.info(f"Target slot {target_slot_number}")
 
@@ -326,7 +257,7 @@ def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, st
         success = True
         break
 
-      except DOWNLOAD_EXCEPTIONS:
+      except requests.exceptions.RequestException:
         cloudlog.exception("Failed")
         cloudlog.info(f"Failed to download {partition['name']}, retrying ({retries})")
         time.sleep(10)
@@ -339,7 +270,7 @@ def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, st
 
 
 def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
-  update = _load_manifest(manifest_path)
+  update = load_manifest(manifest_path)
   return all(verify_partition(target_slot_number, partition) for partition in update)
 
 
@@ -347,20 +278,16 @@ if __name__ == "__main__":
   import argparse
   import logging
 
-  default_manifest = AGNOS_TICI_MANIFEST_FILE if _is_tici() else AGNOS_MANIFEST_FILE
   parser = argparse.ArgumentParser(description="Flash and verify AGNOS update",
                                    formatter_class=argparse.ArgumentDefaultsHelpFormatter)
 
   parser.add_argument("--verify", action="store_true", help="Verify and perform swap if update ready")
   parser.add_argument("--swap", action="store_true", help="Verify and perform swap, downloads if necessary")
-  parser.add_argument("manifest", nargs="?", default=default_manifest, help="Manifest json")
+  parser.add_argument("manifest", help="Manifest json")
   args = parser.parse_args()
 
   logging.basicConfig(level=logging.INFO)
   logger = logging.getLogger("agnos")
-
-  if _is_tici() and os.environ.get("ALLOW_TICI_AGNOS_OTA") != "1":
-    _validate_tici_manifest(args.manifest, logger)
 
   target_slot_number = get_target_slot_number()
   if args.verify:

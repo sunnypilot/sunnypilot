@@ -6,17 +6,7 @@
 #include <string>
 #include <vector>
 
-#ifndef __APPLE__
-#include <linux/spi/spidev.h>
-#endif
-
-#if __has_include(<libusb-1.0/libusb.h>)
 #include <libusb-1.0/libusb.h>
-#elif __has_include(<libusb.h>)
-#include <libusb.h>
-#else
-#error "libusb header not found"
-#endif
 
 
 #define TIMEOUT 0
@@ -30,6 +20,7 @@ public:
   virtual void cleanup() = 0;
 
   std::string hw_serial;
+  std::atomic<bool> connected = true;
 
   virtual int control_write(uint8_t request, uint16_t param1, uint16_t param2, unsigned int timeout=TIMEOUT) = 0;
   virtual int control_read(uint8_t request, uint16_t param1, uint16_t param2, unsigned char *data, uint16_t length, unsigned int timeout=TIMEOUT) = 0;
@@ -54,13 +45,11 @@ public:
 private:
   libusb_context *ctx = NULL;
   libusb_device_handle *dev_handle = NULL;
-  std::atomic<bool> connected = true;
   std::recursive_mutex hw_lock;
   void handle_usb_issue(int err, const char func[]);
 };
 
 
-#ifndef __APPLE__
 class PandaSpiHandle : public PandaCommsHandle {
 public:
   PandaSpiHandle(std::string serial);
@@ -99,4 +88,3 @@ private:
   spi_header header;
   uint32_t xfer_count = 0;
 };
-#endif

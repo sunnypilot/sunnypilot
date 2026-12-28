@@ -8,7 +8,7 @@ from enum import IntEnum
 
 import raylib_nb as rl
 
-from openpilot.common.hardware import PC
+from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.application import gui_app, FontWeight, FONT_SCALE
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
@@ -50,8 +50,8 @@ class Reset(Widget):
     if PC:
       return
 
-    # Best effort to wipe NVMe on comma 3 (tici)
-    if os.path.exists(NVME):
+    # Best effort to wipe NVMe
+    if HARDWARE.get_device_type() == "tici" and os.path.exists(NVME):
       subprocess.run(f"sudo umount {NVME}", shell=True)
       subprocess.run(f"yes | sudo mkfs.ext4 {NVME}", shell=True)
 

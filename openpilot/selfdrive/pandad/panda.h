@@ -53,6 +53,7 @@ public:
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
 
   std::string hw_serial();
+  bool connected();
 
   // Static functions
   static std::vector<std::string> list();
