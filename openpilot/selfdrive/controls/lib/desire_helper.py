@@ -1,5 +1,6 @@
 from openpilot.cereal import log, custom
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
@@ -11,7 +12,6 @@ TurnDirection = custom.ModelDataV2SP.TurnDirection
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
-LOW_SPEED_TURN_THRESHOLD = 10 * CV.MPH_TO_MS
 
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
@@ -21,6 +21,11 @@ TURN_DESIRES = {
 
 class DesireHelper:
   def __init__(self):
+    self.params = Params()
+    self.param_read_counter = 0
+    self.turn_pocket_merge = True
+    self.turn_pocket_speed = 10.0 * CV.MPH_TO_MS
+
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
@@ -39,9 +44,17 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
+  def _update_turn_pocket_params(self):
+    if self.param_read_counter % 20 == 0:
+      self.turn_pocket_merge = self.params.get_bool("TurnPocketMerge")
+      speed_unit = CV.KPH_TO_MS if self.params.get_bool("IsMetric") else CV.MPH_TO_MS
+      self.turn_pocket_speed = self.params.get_float("TurnPocketSpeed") * speed_unit
+    self.param_read_counter += 1
+
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
+    self._update_turn_pocket_params()
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
@@ -108,12 +121,12 @@ class DesireHelper:
       is_left = self.lane_turn_direction == TurnDirection.turnLeft
       turn_side_edge = left_edge_detected if is_left else right_edge_detected
 
-      # Stage 1: Merge into the turn pocket first if there is room and we haven't committed to the turn
-      if not self.turn_committed and not turn_side_edge and v_ego > LOW_SPEED_TURN_THRESHOLD:
+      # Stage 1: Merge into the turn pocket first if enabled, room exists, and above commit speed
+      if self.turn_pocket_merge and not self.turn_committed and not turn_side_edge and v_ego > self.turn_pocket_speed:
         self.turn_frames = 0
         self.desire = log.Desire.laneChangeLeft if is_left else log.Desire.laneChangeRight
       else:
-        # Stage 2: Edge detected (in pocket) or slowed to stop-sign/corner speed -> execute turn
+        # Stage 2: Edge detected (in pocket), below commit speed, or feature toggled off -> execute turn
         self.turn_committed = True
         self.turn_frames += 1
         self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none

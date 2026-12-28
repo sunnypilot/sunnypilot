@@ -57,6 +57,31 @@ sections:
     - type: param
       key: LaneTurnDesire
       equals: true
+  - key: TurnPocketMerge
+    widget: toggle
+    title: Two-Stage Turn Pocket Merge
+    description: Merge into a turn pocket first when no road edge is detected on the turning side, then execute the 90-degree turn.
+    enablement:
+        - type: param
+          key: LaneTurnDesire
+          equals: true
+  - key: TurnPocketSpeed
+    widget: option
+    title: Turn Pocket Commit Speed
+    description: Below this speed, immediately commit to the 90-degree turn instead of merging first.
+    min: 5
+    max: 15
+    step: 1
+    unit:
+        metric: km/h
+        imperial: mph
+    enablement:
+        - type: param
+          key: LaneTurnDesire
+          equals: true
+        - type: param
+          key: TurnPocketMerge
+          equals: true
   - key: LagdToggle
     widget: toggle
     title: Live Learning Steer Delay
