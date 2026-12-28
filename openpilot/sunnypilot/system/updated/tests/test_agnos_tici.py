@@ -32,7 +32,9 @@ class TestAgnosTici(OpenpilotTestCase):
     clear.assert_not_called()
     flash.assert_not_called()
 
+    allowed = [p for p in update if p["name"] in ("boot", "system")]
+    allowed += [{"name": n, "hash_raw": h} for n, h in agnos.TICI_BOOTLOADERS.items()]
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-      json.dump([p for p in update if p["name"] in ("boot", "system")], f)
+      json.dump(allowed, f)
       f.flush()
-      assert len(agnos.load_manifest(f.name)) == 2
+      assert len(agnos.load_manifest(f.name)) == 7

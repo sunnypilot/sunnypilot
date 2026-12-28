@@ -16,6 +16,14 @@ SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
 AGNOS_TICI_MANIFEST_FILE = "openpilot/common/hardware/comma/agnos_tici.json"
 TICI_PARTITIONS = {"boot", "system"}
+# AGNOS 12.8, the last bootloaders made for the comma three
+TICI_BOOTLOADERS = {
+  "xbl": "effa23294138e2297b85a5b482a885184c437b5ab25d74f2a62d4fce4e68f63b",
+  "xbl_config": "63d019efed684601f145ef37628e62c8da73f5053a8e51d7de09e72b8b11f97c",
+  "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+  "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+  "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620",
+}
 
 
 class StreamingDecompressor:
@@ -220,8 +228,10 @@ def load_manifest(manifest_path: str) -> list[dict]:
     update = json.load(f)
 
   # the comma three has different bootloaders, the ones for the comma 3X and four brick it
-  if is_tici() and (extra := {p['name'] for p in update} - TICI_PARTITIONS):
-    raise RuntimeError(f"{manifest_path} is not for the comma three: {sorted(extra)}")
+  if is_tici():
+    extra = {p['name'] for p in update if p['name'] not in TICI_PARTITIONS and TICI_BOOTLOADERS.get(p['name']) != p['hash_raw'].lower()}
+    if extra:
+      raise RuntimeError(f"{manifest_path} is not for the comma three: {sorted(extra)}")
   return update
 
 
