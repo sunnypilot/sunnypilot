@@ -156,12 +156,17 @@ class SunnylinkLayoutMici(NavScroller):
   def _backup_handler(self):
     self._backup_in_progress = True
     self._backup_btn.set_enabled(False)
-    ui_state.params.put_bool("BackupManager_CreateBackup", True)
+    ui_state.params.put_bool("BackupManager_CreateBackup", True, block=True)
 
   def _restore_handler(self):
     self._restore_in_progress = True
     self._restore_btn.set_enabled(False)
-    ui_state.params.put("BackupManager_RestoreVersion", "latest")
+    ui_state.params.put("BackupManager_RestoreVersion", "latest", block=True)
+
+  @staticmethod
+  def _reboot():
+    if not ui_state.engaged:
+      ui_state.params.put_bool("DoReboot", True, block=True)
 
   def handle_backup_restore_progress(self):
     sunnylink_backup_manager = ui_state.sm["backupManagerSP"]
@@ -181,14 +186,17 @@ class SunnylinkLayoutMici(NavScroller):
         text = tr(f"{backup_progress}%")
         self._backup_btn.set_value(text)
 
-      elif backup_status == custom.BackupManagerSP.Status.failed:
+      # until the manager is done with the request, the status is the previous one's
+      elif ui_state.params.get_bool("BackupManager_CreateBackup"):
+        pass
+
+      elif backup_status in (custom.BackupManagerSP.Status.failed, custom.BackupManagerSP.Status.idle):
         self._backup_in_progress = False
         self._backup_btn.set_enabled(not ui_state.is_onroad())
         self._backup_btn.set_text(tr("backup"))
         self._backup_btn.set_value(tr("failed"))
 
-      elif (backup_status == custom.BackupManagerSP.Status.completed or
-            (backup_status == custom.BackupManagerSP.Status.idle and backup_progress == 100.0)):
+      elif backup_status == custom.BackupManagerSP.Status.completed:
         self._backup_in_progress = False
         gui_app.push_widget(BigDialog(title=tr("settings backed up"), description=""))
         self._backup_btn.set_enabled(not ui_state.is_onroad())
@@ -203,19 +211,21 @@ class SunnylinkLayoutMici(NavScroller):
         text = tr(f"{restore_progress}%")
         self._restore_btn.set_value(text)
 
-      elif restore_status == custom.BackupManagerSP.Status.failed:
+      elif ui_state.params.get("BackupManager_RestoreVersion"):
+        pass
+
+      elif restore_status in (custom.BackupManagerSP.Status.failed, custom.BackupManagerSP.Status.idle):
         self._restore_in_progress = False
         self._restore_btn.set_enabled(not ui_state.is_onroad())
         self._restore_btn.set_text(tr("restore"))
         self._restore_btn.set_value(tr("failed"))
         gui_app.push_widget(BigDialog(title=tr("unable to restore"), description="try again later."))
 
-      elif (restore_status == custom.BackupManagerSP.Status.completed or
-            (restore_status == custom.BackupManagerSP.Status.idle and restore_progress == 100.0)):
+      elif restore_status == custom.BackupManagerSP.Status.completed:
         self._restore_in_progress = False
         gui_app.push_widget(BigConfirmationDialog(
-          title="slide to restart", icon=gui_app.texture("icons_mici/settings/device/reboot.png", 64, 64),
-          confirm_callback=lambda: gui_app.request_close()))
+          title="slide to reboot", icon=gui_app.texture("icons_mici/settings/device/reboot.png", 64, 64),
+          confirm_callback=self._reboot))
 
     else:
       can_enable = self._sunnylink_enabled and not ui_state.is_onroad()

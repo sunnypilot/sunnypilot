@@ -237,13 +237,18 @@ class SunnylinkLayout(Widget):
     if dialog_result == DialogResult.CONFIRM:
       self._backup_in_progress = True
       self._backup_btn.set_enabled(False)
-      ui_state.params.put_bool("BackupManager_CreateBackup", True)
+      ui_state.params.put_bool("BackupManager_CreateBackup", True, block=True)
 
   def _restore_handler(self, dialog_result: int):
     if dialog_result == DialogResult.CONFIRM:
       self._restore_in_progress = True
       self._restore_btn.set_enabled(False)
-      ui_state.params.put("BackupManager_RestoreVersion", "latest")
+      ui_state.params.put("BackupManager_RestoreVersion", "latest", block=True)
+
+  @staticmethod
+  def _reboot():
+    if not ui_state.engaged:
+      ui_state.params.put_bool("DoReboot", True, block=True)
 
   def handle_backup_restore_progress(self):
     sunnylink_backup_manager = ui_state.sm["backupManagerSP"]
@@ -262,13 +267,16 @@ class SunnylinkLayout(Widget):
         text = tr(f"Backing up {backup_progress}%")
         self._backup_btn.set_text(text)
 
-      elif backup_status == custom.BackupManagerSP.Status.failed:
+      # until the manager is done with the request, the status is the previous one's
+      elif ui_state.params.get_bool("BackupManager_CreateBackup"):
+        pass
+
+      elif backup_status in (custom.BackupManagerSP.Status.failed, custom.BackupManagerSP.Status.idle):
         self._backup_in_progress = False
         self._backup_btn.set_enabled(not ui_state.is_onroad())
         self._backup_btn.set_text(tr("Backup Failed"))
 
-      elif (backup_status == custom.BackupManagerSP.Status.completed or
-            (backup_status == custom.BackupManagerSP.Status.idle and backup_progress == 100.0)):
+      elif backup_status == custom.BackupManagerSP.Status.completed:
         self._backup_in_progress = False
         dialog = alert_dialog(tr("Settings backup completed."))
         gui_app.push_widget(dialog)
@@ -283,17 +291,19 @@ class SunnylinkLayout(Widget):
         text = tr(f"Restoring {restore_progress}%")
         self._restore_btn.set_text(text)
 
-      elif restore_status == custom.BackupManagerSP.Status.failed:
+      elif ui_state.params.get("BackupManager_RestoreVersion"):
+        pass
+
+      elif restore_status in (custom.BackupManagerSP.Status.failed, custom.BackupManagerSP.Status.idle):
         self._restore_in_progress = False
         self._restore_btn.set_enabled(not ui_state.is_onroad())
         self._restore_btn.set_text(tr("Restore Failed"))
         dialog = alert_dialog(tr("Unable to restore the settings, try again later."))
         gui_app.push_widget(dialog)
 
-      elif (restore_status == custom.BackupManagerSP.Status.completed or
-            (restore_status == custom.BackupManagerSP.Status.idle and restore_progress == 100.0)):
+      elif restore_status == custom.BackupManagerSP.Status.completed:
         self._restore_in_progress = False
-        dialog = ConfirmDialog(tr("Settings restored. Confirm to restart the interface."), tr("OK"), cancel_text="", callback=lambda _: gui_app.request_close())
+        dialog = ConfirmDialog(tr("Settings restored. Confirm to reboot."), tr("OK"), cancel_text="", callback=lambda _: self._reboot())
         gui_app.push_widget(dialog)
 
     else:
