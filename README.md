@@ -54,7 +54,7 @@ Rebuilt Raylib UI with path projection, driving personalities, speed limit displ
 
 ## sunnylink
 
-Optional cloud service for encrypted settings backup, remote management, and comma 4 settings. See [sunnylink Connected Services](https://community.sunnypilot.ai/t/sunnylink-connected-services/3707).
+Optional cloud service for encrypted settings backup, remote management, and comma device settings. See [sunnylink Connected Services](https://community.sunnypilot.ai/t/sunnylink-connected-services/3707).
 
 ![sunnylink MADS steering settings](docs/assets/readme/sunnylink-steering.png)
 
