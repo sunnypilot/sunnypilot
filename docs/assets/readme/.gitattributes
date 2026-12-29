@@ -1,0 +1,2 @@
+*.png !filter !diff !merge binary
+*.gif !filter !diff !merge binary
