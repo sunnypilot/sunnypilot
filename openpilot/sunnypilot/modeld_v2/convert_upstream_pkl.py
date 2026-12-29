@@ -141,6 +141,15 @@ def _elf(image: bytes, rodata: int, entry: int) -> bytes:
   return b"\x7fELF\x02\x01\x01" + bytes(9) + header + data + b"".join(headers)
 
 
+def load_artifact(path: str) -> dict:
+  from examples.openpilot import helpers
+  if not hasattr(helpers, "load_artifact"):  # tinygrad saved jits as pickles before safetensors
+    return helpers.load_pickle(path, out_of_band=True)
+  artifact = helpers.load_artifact(path)
+  specs = {key: {name: (tuple(shape), dtype, device) for name, (shape, dtype, device) in artifact[key].items()} for key in ("input_specs", "output_specs")}
+  return artifact | specs
+
+
 def retarget(jit) -> None:
   for module in ("tinygrad.codegen.compile", "tinygrad.engine.realize"):  # moved to codegen in newer tinygrad
     try:
@@ -238,14 +247,14 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
 
 def main():
   parser = argparse.ArgumentParser(description="Convert commaai's precompiled chestnut driving model into a plain tinygrad artifact")
-  parser.add_argument("pkl", help="big_driving_tinygrad.pkl")
+  parser.add_argument("model", help="big_driving_tinygrad.safetensors, or .pkl from before tinygrad saved safetensors")
   parser.add_argument("output")
   args = parser.parse_args()
 
   patch_fetch_fw()
-  from examples.openpilot.helpers import allocate_inputs, load_pickle
+  from examples.openpilot.helpers import allocate_inputs
   from tinygrad import Device, Tensor
-  artifact = load_pickle(args.pkl, out_of_band=True)
+  artifact = load_artifact(args.model)
   retarget(artifact["run"])
   rng = np.random.default_rng(7)
 
@@ -262,9 +271,9 @@ def main():
     replay["output_buffers"] = {path[1]: Tensor(array, device=device).realize() for path, array, device in frame["inputs"] if len(path) == 2}
     flatten(plain(**replay))
     for index, (got, expected) in enumerate(zip([t.numpy() for t in replay["output_buffers"].values()], frame["outputs"], strict=True)):
-      assert np.array_equal(got, expected), f"output {index} of the plain artifact differs from the pickle"
+      assert np.array_equal(got, expected), f"output {index} of the plain artifact differs from the original"
   write_bundle(args.output, {"run": part}, {key: artifact[key] for key in ("metadata", "input_specs", "output_specs")})
-  checked = "left to mock_parity" if os.getenv("MOCKUSB_SOCKET") else "bit-exact with the pickle"
+  checked = "left to mock_parity" if os.getenv("MOCKUSB_SOCKET") else "bit-exact with the original"
   print(f"converted {len(part[0]['calls'])} kernels, {checked}: {args.output}")
 
 

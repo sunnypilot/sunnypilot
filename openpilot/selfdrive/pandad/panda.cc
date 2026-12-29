@@ -7,14 +7,25 @@
 #include <vector>
 
 #include "openpilot/cereal/messaging/messaging.h"
+#include "common/hardware/hw.h"
 #include "common/swaglog.h"
 #include "common/util.h"
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
+// the comma three panda is on USB
+static bool is_tici() {
+  return Hardware::get_device_type() == cereal::InitData::DeviceType::TICI;
+}
+
 Panda::Panda(std::string serial) {
-  handle = std::make_unique<PandaSpiHandle>(serial);
-  LOGW("connected to %s over SPI", serial.c_str());
+  if (is_tici()) {
+    handle = std::make_unique<PandaUsbHandle>(serial);
+    LOGW("connected to %s over USB", serial.c_str());
+  } else {
+    handle = std::make_unique<PandaSpiHandle>(serial);
+    LOGW("connected to %s over SPI", serial.c_str());
+  }
 
   hw_type = get_hw_type();
   can_reset_communications();
@@ -25,7 +36,7 @@ std::string Panda::hw_serial() {
 }
 
 std::vector<std::string> Panda::list() {
-  return PandaSpiHandle::list();
+  return is_tici() ? PandaUsbHandle::list() : PandaSpiHandle::list();
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {
@@ -201,6 +212,10 @@ bool Panda::can_receive(std::vector<can_frame>& out_vec) {
     ret = unpack_can_buffer(receive_buffer, receive_buffer_size, out_vec);
   }
   return ret;
+}
+
+bool Panda::connected() {
+  return handle->connected;
 }
 
 void Panda::can_reset_communications() {
