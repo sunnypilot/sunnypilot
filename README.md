@@ -87,6 +87,40 @@ Control your comma device from Android or iOS over **Bluetooth** or the **sunnyl
 
 Documentation lives on the [community forum](https://community.sunnypilot.ai/t/introducing-the-revamped-sunnypilot-documentation-hub/3758) (synced from `sunnypilot/user-docs`). Pull requests are welcome against `master`.
 
+## Star History & Trending
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/12646" target="_blank">
+    <img src="https://trendshift.io/api/badge/repositories/12646" alt="sunnypilot%2Fsunnypilot | Trendshift" style="width: 250px; height: 55px;" width="250" height="55" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sunnypilot/sunnypilot/stargazers">
+    <img src="https://img.shields.io/github/stars/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub stars" height="28" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/sunnypilot/sunnypilot/network/members">
+    <img src="https://img.shields.io/github/forks/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub forks" height="28" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/sunnypilot/sunnypilot/graphs/contributors">
+    <img src="https://img.shields.io/github/contributors/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub contributors" height="28" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/sunnypilot/sunnypilot/commits/master">
+    <img src="https://img.shields.io/github/last-commit/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="Last commit" height="28" />
+  </a>
+</p>
+
+<a href="https://www.star-history.com/?repos=sunnypilot%2Fsunnypilot&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=sunnypilot/sunnypilot&type=date&legend=top-left&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=sunnypilot/sunnypilot&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=sunnypilot/sunnypilot&type=date&legend=top-left" width="100%" />
+  </picture>
+</a>
+
 ## Support
 
 Help fund ongoing development and model training.
