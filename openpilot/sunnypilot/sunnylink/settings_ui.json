@@ -2155,6 +2155,19 @@
               ]
             },
             {
+              "key": "LeftLineGuard",
+              "widget": "toggle",
+              "title": "Left-Side Lane-Line Guard",
+              "description": "Blocks automatic left lane changes unless you explicitly nudge the steering wheel or a turn desire is active.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "LaneTurnDesire",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "LagdToggle",
               "widget": "toggle",
               "title": "Live Learning Steer Delay",

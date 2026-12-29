@@ -25,6 +25,7 @@ class DesireHelper:
     self.param_read_counter = 0
     self.turn_pocket_merge = True
     self.turn_pocket_speed = 10.0 * CV.MPH_TO_MS
+    self.left_line_guard = False
 
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
@@ -47,6 +48,7 @@ class DesireHelper:
   def _update_turn_pocket_params(self):
     if self.param_read_counter % 20 == 0:
       self.turn_pocket_merge = self.params.get_bool("TurnPocketMerge")
+      self.left_line_guard = self.params.get_bool("LeftLineGuard")
       speed_unit = CV.KPH_TO_MS if self.params.get_bool("IsMetric") else CV.MPH_TO_MS
       self.turn_pocket_speed = self.params.get_float("TurnPocketSpeed") * speed_unit
     self.param_read_counter += 1
@@ -95,11 +97,14 @@ class DesireHelper:
 
         self.alc.update_lane_change(blindspot_detected, edge_detected, carstate.brakePressed, torque_applied, v_ego=v_ego)
 
+        # Left-Side Lane-Line Guard: require a steering nudge for left lane changes
+        left_guard_blocked = self.left_line_guard and self.lane_change_direction == LaneChangeDirection.left and not torque_applied
+
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
-        elif (torque_applied or self.alc.auto_lane_change_allowed) and not self.alc.lane_change_blocked:
+        elif (torque_applied or self.alc.auto_lane_change_allowed) and not self.alc.lane_change_blocked and not left_guard_blocked:
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
 
