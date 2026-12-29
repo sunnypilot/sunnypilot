@@ -49,7 +49,7 @@ function launch {
       if [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then
         if [ ! -d /data/safe_staging/old_openpilot ]; then
           echo "Valid overlay update found, installing"
-          LAUNCHER_LOCATION="${BASH_SOURCE[0]}"
+          LAUNCHER_LOCATION="$DIR/launch_openpilot.sh"  # this script is gone in newer branches
 
           mv $DIR /data/safe_staging/old_openpilot
           mv "${STAGING_ROOT}/finalized" $DIR
