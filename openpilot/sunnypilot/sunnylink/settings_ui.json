@@ -2035,7 +2035,7 @@
       "label": "Models",
       "icon": "models",
       "order": 10,
-      "remote_configurable": false,
+      "remote_configurable": true,
       "description": "Driving model behavior and camera calibration",
       "sections": [
         {
