@@ -276,12 +276,15 @@ class BluetoothManager:
     else:
       self._stale_connected_since = None
 
-    if self._ready and adapter == self._adapter and self._owner == self._setup_owner:
+    if adapter is not None and self._ready and adapter == self._adapter and self._owner == self._setup_owner:
       ifaces = objects[adapter]
       # a restarted bluetoothd keeps the adapter powered but has no advertisement;
       # while a phone is connected, single-role controllers may pause advertising without losing the app.
       if (_prop(ifaces, ADAPTER_IFACE, "Powered") and not _prop(ifaces, ADAPTER_IFACE, "Pairable", True) and
           (self._connected or _prop(ifaces, ADVERTISING_MANAGER_IFACE, "ActiveInstances", 0) >= 1)):
+        for path, device in objects.items():
+          if DEVICE_IFACE in device and not _prop(device, DEVICE_IFACE, "Connected"):
+            self._call(self._remove_device(adapter, path))
         return
       cloudlog.warning(f"bluetooth: lost {adapter}, setting up again")
 
@@ -291,6 +294,12 @@ class BluetoothManager:
     if adapter is not None:
       self._setup(adapter, objects)
 
+  @staticmethod
+  def _remove_device(adapter: str, path: str) -> Message:
+    # BlueZ scans to reconnect to some devices it has seen (Bluetooth MIDI), and the controller refuses a new
+    # private address during a scan: advertising then never starts
+    return new_method_call(DBusAddress(adapter, BLUEZ, ADAPTER_IFACE), "RemoveDevice", "o", (path,))
+
   def _setup(self, adapter: str, objects: dict):
     self._unregister(adapter)
     for path, ifaces in objects.items():
@@ -299,14 +308,14 @@ class BluetoothManager:
         self._call(new_method_call(DBusAddress(path, BLUEZ, DEVICE_IFACE), "Disconnect"))
     adapter_address = DBusAddress(adapter, BLUEZ, ADAPTER_IFACE)
     props = Properties(adapter_address)
-    paired = [path for path, ifaces in objects.items() if _prop(ifaces, DEVICE_IFACE, "Paired")]
+    known = [path for path, ifaces in objects.items() if DEVICE_IFACE in ifaces]
     steps = (
       # never advertise while bondable: phones authenticate in the app layer
       ("Pairable", props.set("Pairable", "b", False)),
       ("Alias", props.set("Alias", "s", ALIAS)),
       ("Powered", props.set("Powered", "b", True)),
       # BlueZ refuses RemoveDevice on an unpowered adapter
-      *(("RemoveDevice", new_method_call(adapter_address, "RemoveDevice", "o", (path,))) for path in paired),
+      *(("RemoveDevice", self._remove_device(adapter, path)) for path in known),
       # on the adapter, not the advertisement: this kernel always writes its own Flags field and would send a second one
       ("DiscoverableTimeout", props.set("DiscoverableTimeout", "u", 0)),
       ("Discoverable", props.set("Discoverable", "b", True)),

@@ -223,14 +223,25 @@ class TestReconcile(OpenpilotTestCase):
     manager._reconcile()
     assert manager.ready and bus.registered == {bm.APP_PATH, bm.ADVERTISEMENT_PATH}
 
-  def test_paired_device_is_removed_before_advertising(self, mocker):
+  def test_known_devices_are_removed_before_advertising(self, mocker):
+    for paired in (True, False):
+      manager, bus = make_ready(mocker)
+      bus.props["Pairable"] = True
+      bus.devices[DEVICE] = {"Connected": False, "Paired": paired}
+      manager._reconcile()
+      calls = bus.calls()
+      assert manager.ready and bus.devices == {}
+      assert calls.index("Powered") < calls.index("RemoveDevice") < calls.index("RegisterApplication")
+
+  def test_device_is_removed_once_it_disconnects(self, mocker):
     manager, bus = make_ready(mocker)
-    bus.props["Pairable"] = True
-    bus.devices[DEVICE] = {"Connected": False, "Paired": True}
+    bus.devices[DEVICE] = {"Connected": True, "Paired": False}
     manager._reconcile()
-    calls = bus.calls()
+    assert "RemoveDevice" not in bus.calls()
+    bus.devices[DEVICE]["Connected"] = False
+    manager._reconcile()
     assert manager.ready and bus.devices == {}
-    assert calls.index("RemoveDevice") < calls.index("RegisterApplication")
+    assert bus.calls() == ["GetManagedObjects", "GetManagedObjects", "RemoveDevice"]
 
   def test_disable_powers_off_before_the_param_clears(self, mocker):
     manager, bus = make_ready(mocker)
