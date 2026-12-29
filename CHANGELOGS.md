@@ -1,3 +1,9 @@
+sunnypilot Version 2027.001.000: comma three support is back!
+========================
+* Your comma three can now run the same sunnypilot as the comma 3X and comma four
+* To get it, uninstall sunnypilot and install staging.sunnypilot.ai
+* Uninstalling erases your drives and settings, so save what you want to keep first
+
 sunnypilot - 0.9.8.0 (2024-xx-xx)
 ========================
 * Always on driver monitoring toggle
