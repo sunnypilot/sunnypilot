@@ -25,7 +25,7 @@
   <a href="https://github.com/sunnypilot/sunnypilot/network/members"><img src="https://img.shields.io/github/forks/sunnypilot/sunnypilot?style=flat" alt="GitHub forks" /></a>
   <a href="https://github.com/sunnypilot/sunnypilot/graphs/contributors"><img src="https://img.shields.io/github/contributors/sunnypilot/sunnypilot?style=flat" alt="GitHub contributors" /></a>
   <a href="https://github.com/sunnypilot/sunnypilot/commits/master"><img src="https://img.shields.io/github/last-commit/sunnypilot/sunnypilot?style=flat" alt="Last commit" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
 </p>
 
 <br>
@@ -141,7 +141,7 @@ By using this software, you understand that use of this software or its related 
 
 ## Licensing
 
-MIT License — see [`LICENSE`](LICENSE). Includes code derived from [openpilot by comma.ai](https://github.com/commaai/openpilot), whose required notice is reproduced below:
+MIT License — see [`LICENSE.md`](LICENSE.md). Includes code derived from [openpilot by comma.ai](https://github.com/commaai/openpilot), whose required notice is reproduced below:
 
 > openpilot is released under the MIT license. Some parts of the software are released under other licenses as specified.
 >
