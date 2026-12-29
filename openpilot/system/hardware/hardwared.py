@@ -29,7 +29,7 @@ from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
-from openpilot.common.version import terms_version, training_version, get_build_metadata, terms_version_sp, training_version_sp
+from openpilot.common.version import terms_version, training_version, terms_version_sp, training_version_sp
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -253,11 +253,8 @@ def hardware_thread(end_event, hw_queue) -> None:
   chestnut_status = ChestnutStatus()
   branch = get_short_branch()
 
-  build_metadata = get_build_metadata()
-  is_unsupported_combo = COMMA_HARDWARE and HARDWARE.get_device_type() == "tici" and build_metadata.channel_type != "tici"
-  startup_conditions["not_tici"] = not is_unsupported_combo
-  onroad_conditions["not_tici"] = not is_unsupported_combo
-  set_offroad_alert_if_changed("Offroad_TiciSupport", is_unsupported_combo, extra_text=build_metadata.channel)
+  if COMMA_HARDWARE and HARDWARE.get_device_type() == "tici" and not os.path.isfile("/persist/comma/living-in-the-moment"):
+    set_offroad_alert_if_changed("Offroad_StorageMissing", not os.path.ismount("/data/media"))
 
   while not end_event.is_set():
     sm.update(PANDA_STATES_TIMEOUT)
