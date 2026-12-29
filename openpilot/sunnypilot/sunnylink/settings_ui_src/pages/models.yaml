@@ -109,6 +109,17 @@ sections:
         key: LagdToggle
         equals: true
     - $ref: '#/macros/advanced_only'
+  - key: TurnPersonality
+    widget: option
+    title: 90-Degree Turn Personality
+    description: Adjusts low-speed steering smoothness filter and lateral G-force headroom (0 = Default, 1 = Moderate, 2 = Aggressive). Hardware 175 deg MDPS limit still applies.
+    min: 0
+    max: 2
+    step: 1
+    enablement:
+    - type: param
+      key: LaneTurnDesire
+      equals: true
 - id: lateral_control
   title: Lateral Control
   description: Neural network lateral control for supported models
