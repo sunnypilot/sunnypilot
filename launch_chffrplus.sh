@@ -12,22 +12,21 @@ function agnos_init {
   # set success flag for current boot slot
   sudo abctl --set_success
 
-  # TODO: do this without udev in AGNOS
-  # udev does this, but sometimes we startup faster
-  sudo chgrp gpu /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-  sudo chmod 660 /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-  sudo chgrp audio /dev/snd/*C*
-  sudo chmod 660 /dev/snd/*C*
-
   # Check if AGNOS update is required
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
+    if grep -q "comma tici" /sys/firmware/devicetree/base/model; then
+      TICI=1
+      MANIFEST="$DIR/openpilot/common/hardware/comma/agnos_tici.json"
+    fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
     while true; do
       "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      # the updater doesn't run on the comma three's AGNOS 12
+      [ -n "$TICI" ] && "$AGNOS_PY" --swap "$MANIFEST" && sudo reboot
     done
   fi
 }

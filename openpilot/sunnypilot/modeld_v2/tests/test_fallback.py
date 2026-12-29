@@ -36,9 +36,9 @@ class TestFallback(OpenpilotTestCase):
 
   def test_download_models_and_init_modelstate_fallback(self, tmp_path, monkeypatch):
     monkeypatch.setattr(hw.Paths, 'model_root', staticmethod(lambda: str(tmp_path)))
-    big_json = requests.get(ModelFetcher.MODEL_URL_CHESTNUT).json()
+    big_json = requests.get(ModelFetcher.MODEL_URL_CHESTNUT, timeout=30).json()
     big_bundle = ModelParser.parse_models(big_json)[-1]
-    small_json = requests.get(ModelFetcher.MODEL_URL).json()
+    small_json = requests.get(ModelFetcher.MODEL_URL, timeout=30).json()
     small_bundle = ModelParser.parse_models(small_json)[-1]
 
     oob_bytes = pickle.dumps(tests_helpers.make_pkl_data(tests_helpers.ARCHETYPES['supercombo_non20hz']))

@@ -9,7 +9,7 @@ from functools import wraps
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.system.manager.process_config import managed_processes
-from openpilot.common.version import training_version, terms_version
+from openpilot.common.version import training_version, terms_version, training_version_sp, terms_version_sp
 
 
 def set_params_enabled():
@@ -18,7 +18,9 @@ def set_params_enabled():
 
   params = Params()
   params.put("HasAcceptedTerms", terms_version, block=True)
+  params.put("HasAcceptedTermsSP", terms_version_sp, block=True)
   params.put("CompletedTrainingVersion", training_version, block=True)
+  params.put("CompletedTrainingVersionSP", training_version_sp, block=True)
   params.put_bool("OpenpilotEnabledToggle", True, block=True)
 
   # valid calib
@@ -83,12 +85,13 @@ def processes_context(processes, init_time=0, ignore_stopped=None):
     if n < len(processes) - 1:
       time.sleep(init_time)
 
-  assert all(managed_processes[name].proc.exitcode is None for name in processes)
+  procs = [managed_processes[name] for name in processes]
+  assert all(p.proc is not None and p.proc.exitcode is None for p in procs)
 
   try:
-    yield [managed_processes[name] for name in processes]
+    yield procs
     # assert processes are still started
-    assert all(managed_processes[name].proc.exitcode is None for name in processes if name not in ignore_stopped)
+    assert all(p.proc is not None and p.proc.exitcode is None for p in procs if p.name not in ignore_stopped)
   finally:
     for p in processes:
       managed_processes[p].stop()

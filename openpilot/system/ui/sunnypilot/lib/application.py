@@ -13,6 +13,10 @@ SUNNYPILOT_UI = os.getenv("SUNNYPILOT_UI", "1") == "1"
 
 
 class GuiApplicationExt:
+  _width: int
+  _scale: float
+  _scaled_width: int
+
   def __init__(self):
     self._show_mouse_coords = SHOW_MOUSE_COORDS
 

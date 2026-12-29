@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from collections.abc import Callable
 from enum import Enum
 
 from openpilot.cereal import messaging, log, custom
@@ -29,6 +30,13 @@ class OnroadTimerStatus(Enum):
 
 
 class UIStateSP:
+  CP: "car.CarParams | None"
+  has_longitudinal_control: bool
+  chestnut_present: bool
+  chestnut_active: bool | None
+  chestnut_loading: bool
+  is_offroad: Callable[[], bool]
+
   def __init__(self):
     self.params = Params()
     self.CP_SP: custom.CarParamsSP | None = None
@@ -213,8 +221,8 @@ class UIStateSP:
         self.params.put_bool("LateralJerkTorqueController", False, block=True)
         self.params.put_bool("NeuralNetworkLateralControl", False, block=True)
 
-      # Angle steering: no torque-based lateral controls
-      if CP.steerControlType == car.CarParams.SteerControlType.angle:
+      # Angle or curvature steering: no torque-based lateral controls
+      if CP.steerControlType != car.CarParams.SteerControlType.torque:
         self.params.remove("EnforceTorqueControl")
         self.params.remove("NeuralNetworkLateralControl")
         self.params.remove("LateralJerkTorqueController")
@@ -253,7 +261,7 @@ class DeviceSP:
   def __init__(self):
     self._blocked_by_screensaver: bool = False
 
-  def _set_awake(self, on: bool, _ui_state=None):
+  def _set_awake(self, on: bool, _ui_state):
     self._blocked_by_screensaver = False
 
     if not on and _ui_state.screensaver_enabled:

@@ -1,0 +1,26 @@
+name: Test big warps with stock modeld
+
+on:
+  pull_request:
+    paths:
+      - 'openpilot/selfdrive/modeld/**'
+      - 'tinygrad_repo'
+      - 'openpilot/system/camerad/cameras/nv12_info.py'
+      - '.github/workflows/big-warp/**'
+      - '.github/workflows/test-big-warp.yaml'
+  workflow_dispatch:
+
+jobs:
+  big-warp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Pull big PKL via LFS
+        run: ./lfs.py pull --exclude=''
+      - uses: ./.github/workflows/setup-amd-mock
+        with:
+          emu_cache: big-warp
+      - uses: ./.github/workflows/big-warp

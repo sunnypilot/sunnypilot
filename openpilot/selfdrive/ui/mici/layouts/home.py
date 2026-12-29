@@ -77,7 +77,7 @@ class AlertsPill(Widget):
 class NetworkIcon(Widget):
   def __init__(self):
     super().__init__()
-    self.set_rect(rl.Rectangle(0, 0, 60, 47))  # max size of all icons
+    self.set_rect(rl.Rectangle(0, 0, 60, 54))  # max size of all icons, plus the slash icon's offset below
     self._net_type = NetworkType.none
     self._net_strength = 0
 
@@ -127,6 +127,8 @@ class NetworkIcon(Widget):
 
 
 class MiciHomeLayout(Widget):
+  _set_chestnut_visibility: Callable[[], None]
+
   def __init__(self):
     super().__init__()
     self._on_settings_click: Callable | None = None

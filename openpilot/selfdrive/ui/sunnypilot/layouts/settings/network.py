@@ -5,7 +5,6 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import threading
-import time
 import raylib_nb as rl
 
 from openpilot.system.ui.lib.multilang import tr
@@ -30,7 +29,6 @@ class NetworkUISP(NetworkUI):
 
     threading.Thread(target=self._wifi_manager._update_networks, daemon=True).start()
     self._wifi_manager._request_scan()
-    self._wifi_manager._last_network_update = time.monotonic()
 
   def _on_networks_updated(self, networks):
     if self._scanning:

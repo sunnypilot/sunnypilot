@@ -86,7 +86,7 @@ class MapdInstallManager:
     # Delete temp file if the process was not successful.
     if temp_file.exists():
       temp_file.unlink()
-    logging.error("Failed to download file after all retries")
+    logging.getLogger("mapd").error("Failed to download file after all retries")
 
   def get_installed_version(self) -> str:
     return str(self._params.get("MapdVersion") or "")

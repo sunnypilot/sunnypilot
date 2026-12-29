@@ -18,9 +18,9 @@ sections:
   - key: LongitudinalPersonality
     widget: multiple_button
     title: Driving Personality
-    description: Standard is recommended. In aggressive mode, sunnypilot will follow lead cars closer and be more aggressive
-      with the gas and brake. In relaxed mode sunnypilot will stay further away from lead cars. On supported cars, you can
-      cycle through these personalities with your steering wheel distance button.
+    description: Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows at the
+      same distance as Standard, with gentler acceleration. On supported cars, you can cycle through these personalities
+      with your steering wheel distance button.
     options:
     - value: 0
       label: Aggressive
@@ -28,12 +28,6 @@ sections:
       label: Standard
     - value: 2
       label: Relaxed
-    enablement:
-    - $ref: '#/macros/longitudinal'
-  - key: AccelBoostSP
-    widget: toggle
-    title: Acceleration Boost
-    description: "Adds a small push on top of sunnypilot's own acceleration, stronger in Aggressive and gentler in Relaxed. Eases off in curves and when sunnypilot slows or stops. Never goes past your set speed, and lead-car following still comes first."
     enablement:
     - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement

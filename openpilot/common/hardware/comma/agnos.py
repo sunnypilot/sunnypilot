@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import sys
 import hashlib
 import json
 import lzma
@@ -13,6 +14,16 @@ import requests
 SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
+AGNOS_TICI_MANIFEST_FILE = "openpilot/common/hardware/comma/agnos_tici.json"
+TICI_PARTITIONS = {"boot", "system"}
+# AGNOS 12.8, the last bootloaders made for the comma three
+TICI_BOOTLOADERS = {
+  "xbl": "effa23294138e2297b85a5b482a885184c437b5ab25d74f2a62d4fce4e68f63b",
+  "xbl_config": "63d019efed684601f145ef37628e62c8da73f5053a8e51d7de09e72b8b11f97c",
+  "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+  "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+  "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620",
+}
 
 
 class StreamingDecompressor:
@@ -207,8 +218,25 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
       out.write(partition['hash_raw'].lower().encode())
 
 
+def is_tici() -> bool:
+  with open("/sys/firmware/devicetree/base/model") as f:
+    return "comma tici" in f.read()
+
+
+def load_manifest(manifest_path: str) -> list[dict]:
+  with open(manifest_path) as f:
+    update = json.load(f)
+
+  # the comma three has different bootloaders, the ones for the comma 3X and four brick it
+  if is_tici():
+    extra = {p['name'] for p in update if p['name'] not in TICI_PARTITIONS and TICI_BOOTLOADERS.get(p['name']) != p['hash_raw'].lower()}
+    if extra:
+      raise RuntimeError(f"{manifest_path} is not for the comma three: {sorted(extra)}")
+  return update
+
+
 def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
-  update = json.load(open(manifest_path))
+  update = load_manifest(manifest_path)
   for partition in update:
     if not partition.get('full_check', False):
       clear_partition_hash(target_slot_number, partition)
@@ -223,7 +251,7 @@ def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
 
 
 def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, standalone=False) -> None:
-  update = json.load(open(manifest_path))
+  update = load_manifest(manifest_path)
 
   cloudlog.info(f"Target slot {target_slot_number}")
 
@@ -252,7 +280,7 @@ def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, st
 
 
 def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
-  update = json.load(open(manifest_path))
+  update = load_manifest(manifest_path)
   return all(verify_partition(target_slot_number, partition) for partition in update)
 
 
@@ -269,19 +297,20 @@ if __name__ == "__main__":
   args = parser.parse_args()
 
   logging.basicConfig(level=logging.INFO)
+  logger = logging.getLogger("agnos")
 
   target_slot_number = get_target_slot_number()
   if args.verify:
     if verify_agnos_update(args.manifest, target_slot_number):
-      swap(args.manifest, target_slot_number, logging)
-      exit(0)
-    exit(1)
+      swap(args.manifest, target_slot_number, logger)
+      sys.exit(0)
+    sys.exit(1)
   elif args.swap:
     while not verify_agnos_update(args.manifest, target_slot_number):
-      logging.error("Verification failed. Flashing AGNOS")
-      flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+      logger.error("Verification failed. Flashing AGNOS")
+      flash_agnos_update(args.manifest, target_slot_number, logger, standalone=True)
 
-    logging.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
-    swap(args.manifest, target_slot_number, logging)
+    logger.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
+    swap(args.manifest, target_slot_number, logger)
   else:
-    flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+    flash_agnos_update(args.manifest, target_slot_number, logger, standalone=True)
