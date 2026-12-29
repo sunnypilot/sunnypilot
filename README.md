@@ -1,12 +1,32 @@
-<div align="center">
+<p align="center">
+  <img src="docs/assets/readme/header.gif" alt="sunnypilot on comma 4" width="100%" />
+</p>
 
-<img src="docs/assets/readme/header.gif" alt="sunnypilot on comma 4" width="100%" />
+<p align="center">
+  <a href="https://trendshift.io/repositories/12646" target="_blank">
+    <img src="https://trendshift.io/api/badge/repositories/12646" alt="sunnypilot/sunnypilot | Trendshift" height="48" />
+  </a>
+</p>
 
-Open-source driver assistance for **366+ cars** on **comma 4**, **comma 3X**, and **comma 3**.
+<p align="center">
+  Open-source driver assistance for <strong>366+ cars</strong> on <strong>comma 4</strong>, <strong>comma 3X</strong>, and <strong>comma 3</strong>.
+</p>
 
-[Forum](https://community.sunnypilot.ai/) · [Docs](https://community.sunnypilot.ai/t/introducing-the-revamped-sunnypilot-documentation-hub/3758) · [Supported Cars](docs/CARS.md) · [sunnylink](https://sunnylink.ai) · [Latest Release](https://github.com/sunnypilot/sunnypilot/releases/tag/v2026.003.000)
+<p align="center">
+  <a href="https://community.sunnypilot.ai/">Forum</a> ·
+  <a href="https://community.sunnypilot.ai/t/introducing-the-revamped-sunnypilot-documentation-hub/3758">Docs</a> ·
+  <a href="docs/CARS.md">Supported Cars</a> ·
+  <a href="https://sunnylink.ai">sunnylink</a> ·
+  <a href="https://github.com/sunnypilot/sunnypilot/releases/tag/v2026.003.000">Latest Release</a>
+</p>
 
-</div>
+<p align="center">
+  <a href="https://github.com/sunnypilot/sunnypilot/stargazers"><img src="https://img.shields.io/github/stars/sunnypilot/sunnypilot?style=flat" alt="GitHub stars" /></a>
+  <a href="https://github.com/sunnypilot/sunnypilot/network/members"><img src="https://img.shields.io/github/forks/sunnypilot/sunnypilot?style=flat" alt="GitHub forks" /></a>
+  <a href="https://github.com/sunnypilot/sunnypilot/graphs/contributors"><img src="https://img.shields.io/github/contributors/sunnypilot/sunnypilot?style=flat" alt="GitHub contributors" /></a>
+  <a href="https://github.com/sunnypilot/sunnypilot/commits/master"><img src="https://img.shields.io/github/last-commit/sunnypilot/sunnypilot?style=flat" alt="Last commit" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
+</p>
 
 <br>
 
@@ -87,31 +107,7 @@ Control your comma device from Android or iOS over **Bluetooth** or the **sunnyl
 
 Documentation lives on the [community forum](https://community.sunnypilot.ai/t/introducing-the-revamped-sunnypilot-documentation-hub/3758) (synced from `sunnypilot/user-docs`). Pull requests are welcome against `master`.
 
-## Star History & Trending
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/12646" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/12646" alt="sunnypilot%2Fsunnypilot | Trendshift" style="width: 250px; height: 55px;" width="250" height="55" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/sunnypilot/sunnypilot/stargazers">
-    <img src="https://img.shields.io/github/stars/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub stars" height="28" />
-  </a>
-  &nbsp;
-  <a href="https://github.com/sunnypilot/sunnypilot/network/members">
-    <img src="https://img.shields.io/github/forks/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub forks" height="28" />
-  </a>
-  &nbsp;
-  <a href="https://github.com/sunnypilot/sunnypilot/graphs/contributors">
-    <img src="https://img.shields.io/github/contributors/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="GitHub contributors" height="28" />
-  </a>
-  &nbsp;
-  <a href="https://github.com/sunnypilot/sunnypilot/commits/master">
-    <img src="https://img.shields.io/github/last-commit/sunnypilot/sunnypilot?style=for-the-badge&logo=github" alt="Last commit" height="28" />
-  </a>
-</p>
+## Star History
 
 <a href="https://www.star-history.com/?repos=sunnypilot%2Fsunnypilot&type=date&legend=top-left">
   <picture>
