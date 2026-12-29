@@ -1,0 +1,36 @@
+name: Mapd Build
+
+on:
+  pull_request:
+    paths:
+      - 'openpilot/third_party/mapd_pfeiferj/**'
+      - 'openpilot/sunnypilot/mapd/tests/mapd_hash'
+      - '.github/workflows/mapd-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pinned Go
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat openpilot/third_party/mapd_pfeiferj/.go-version)"
+          curl -fsSL "https://go.dev/dl/go${version}.linux-amd64.tar.gz" -o "$RUNNER_TEMP/go.tar.gz"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tar.gz"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+
+      - name: Rebuild and verify bundled mapd
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash openpilot/third_party/mapd_pfeiferj/build.sh
+          git diff --exit-code -- openpilot/third_party/mapd_pfeiferj/mapd openpilot/sunnypilot/mapd/tests/mapd_hash

@@ -1,0 +1,598 @@
+diff --git a/mapd.go b/mapd.go
+index ae9f4b5..bc471a6 100644
+--- a/mapd.go
++++ b/mapd.go
+@@ -117,7 +117,7 @@ func hasRoadInfoChanged(oldWay, newWay Way) bool {
+ 		oldWay.MaxLon() == newWay.MaxLon())
+ }
+ 
+-func calculateNextSpeedLimit(state *State, currentMaxSpeed float64) NextSpeedLimit {
++func calculateNextSpeedLimit(state *State, currentMaxSpeed float64, offline Offline) NextSpeedLimit {
+ 	if len(state.NextWays) == 0 {
+ 		return NextSpeedLimit{}
+ 	}
+@@ -133,16 +133,30 @@ func calculateNextSpeedLimit(state *State, currentMaxSpeed float64) NextSpeedLim
+ 		}
+ 	}
+ 
+-	// Look through next ways for speed limit change
+-	for _, nextWay := range state.NextWays {
+-		nextMaxSpeed := nextWay.Way.MaxSpeed()
+-		if nextWay.IsForward && nextWay.Way.MaxSpeedForward() > 0 {
+-			nextMaxSpeed = nextWay.Way.MaxSpeedForward()
+-		} else if !nextWay.IsForward && nextWay.Way.MaxSpeedBackward() > 0 {
+-			nextMaxSpeed = nextWay.Way.MaxSpeedBackward()
++	previousSpeed := currentMaxSpeed
++	previousValid := currentMaxSpeed > 0
++
++	// Look through next ways for speed limit change. A short isolated section
++	// is normalized to its matching neighbours and skipped, while its length is
++	// still added to the cumulative distance of the following genuine change.
++	for i, nextWay := range state.NextWays {
++		nextMaxSpeed, speedValid := effectiveSpeedLimit(nextWay.Way, nextWay.IsForward)
++		wayDistance, distanceValid := wayLengthMeters(nextWay.Way)
++
++		if speedValid && distanceValid {
++			var followingSpeed float64
++			followingValid := false
++			if i+1 < len(state.NextWays) {
++				followingSpeed, followingValid = effectiveSpeedLimit(state.NextWays[i+1].Way, state.NextWays[i+1].IsForward)
++			}
++			if isIsolatedShortSpeedLimit(speedLimitSection{nextWay.Way, nextWay.IsForward},
++				previousSpeed, followingSpeed, previousValid, followingValid) {
++				cumulativeDistance += wayDistance
++				continue
++			}
+ 		}
+ 
+-		if nextMaxSpeed != currentMaxSpeed && nextMaxSpeed > 0 {
++		if speedValid && nextMaxSpeed != currentMaxSpeed {
+ 			result := NextSpeedLimit{
+ 				Latitude:   nextWay.StartPosition.Latitude(),
+ 				Longitude:  nextWay.StartPosition.Longitude(),
+@@ -171,11 +185,15 @@ func calculateNextSpeedLimit(state *State, currentMaxSpeed float64) NextSpeedLim
+ 
+ 			return result
+ 		}
+-		if nextWay.Way.HasNodes() {
+-			wayDistance, err := calculateWayDistance(nextWay.Way)
+-			if err == nil {
+-				cumulativeDistance += wayDistance
+-			}
++
++		if speedValid {
++			previousSpeed = nextMaxSpeed
++			previousValid = true
++		} else {
++			previousValid = false
++		}
++		if distanceValid {
++			cumulativeDistance += wayDistance
+ 		}
+ 	}
+ 
+@@ -369,19 +387,14 @@ func loop(state *State) {
+ 		}
+ 
+ 		if len(state.NextWays) > 0 || state.CurrentWay.Way.HasNodes() {
+-			currentMaxSpeed := state.CurrentWay.Way.MaxSpeed()
+-			if state.CurrentWay.OnWay.IsForward && state.CurrentWay.Way.MaxSpeedForward() > 0 {
+-				currentMaxSpeed = state.CurrentWay.Way.MaxSpeedForward()
+-			} else if !state.CurrentWay.OnWay.IsForward && state.CurrentWay.Way.MaxSpeedBackward() > 0 {
+-				currentMaxSpeed = state.CurrentWay.Way.MaxSpeedBackward()
+-			}
++			currentMaxSpeed := currentSpeedLimit(state, offline)
+ 
+ 			data, err = json.Marshal(currentMaxSpeed)
+ 			logde(errors.Wrap(err, "could not marshal speed limit"))
+ 			err = PutParam(MAP_SPEED_LIMIT, data)
+ 			logwe(errors.Wrap(err, "could not write speed limit"))
+ 
+-			nextSpeedLimit := calculateNextSpeedLimit(state, currentMaxSpeed)
++			nextSpeedLimit := calculateNextSpeedLimit(state, currentMaxSpeed, offline)
+ 			data, err = json.Marshal(nextSpeedLimit)
+ 			logde(errors.Wrap(err, "could not marshal next speed limit"))
+ 			err = PutParam(NEXT_MAP_SPEED_LIMIT, data)
+diff --git a/speed_limit_filter.go b/speed_limit_filter.go
+new file mode 100644
+index 0000000..e1ebee1
+--- /dev/null
++++ b/speed_limit_filter.go
+@@ -0,0 +1,168 @@
++package main
++
++// isolatedSpeedLimitMaxSeconds caps the travel time of an isolated speed-limit
++// excursion. Use the matching neighboring posted speed, not live vehicle speed,
++// so the same OSM section is normalized consistently on every pass. The known
++// bad V-21 way 468909404 is 25.9 m between 100 km/h ways (about 0.93 seconds).
++// Three seconds gives it room while avoiding a broad distance-only filter.
++// Suppression still requires matching known neighbours and unambiguous topology.
++const isolatedSpeedLimitMaxSeconds = 3.0
++
++type speedLimitSection struct {
++	way       Way
++	isForward bool
++}
++
++// effectiveSpeedLimit mirrors the direction-aware limit selection used for
++// MAP_SPEED_LIMIT and NEXT_MAP_SPEED_LIMIT.
++func effectiveSpeedLimit(way Way, isForward bool) (float64, bool) {
++	if !way.HasNodes() {
++		return 0, false
++	}
++	if isForward && way.MaxSpeedForward() > 0 {
++		return way.MaxSpeedForward(), true
++	}
++	if !isForward && way.MaxSpeedBackward() > 0 {
++		return way.MaxSpeedBackward(), true
++	}
++	if speed := way.MaxSpeed(); speed > 0 {
++		return speed, true
++	}
++	return 0, false
++}
++
++func wayLengthMeters(way Way) (float64, bool) {
++	if !way.HasNodes() {
++		return 0, false
++	}
++	length, err := calculateWayDistance(way)
++	if err != nil || length <= 0 {
++		return 0, false
++	}
++	return length, true
++}
++
++// isIsolatedShortSpeedLimit reports whether a short section is a single
++// excursion between equal, known neighbouring effective limits.
++func isIsolatedShortSpeedLimit(section speedLimitSection, previousSpeed, nextSpeed float64, previousValid, nextValid bool) bool {
++	if !previousValid || !nextValid || previousSpeed != nextSpeed {
++		return false
++	}
++	speed, ok := effectiveSpeedLimit(section.way, section.isForward)
++	if !ok || speed == previousSpeed {
++		return false
++	}
++	length, ok := wayLengthMeters(section.way)
++	if !ok {
++		return false
++	}
++	// MaxSpeed* already stores metres per second (ParseMaxSpeed converts from
++	// km/h), so use the neighbouring limit directly as the speed denominator.
++	speedMps := previousSpeed
++	if speedMps <= 0 {
++		return false
++	}
++	return length/speedMps <= isolatedSpeedLimitMaxSeconds
++}
++
++func sameCoordinate(a, b Coordinates) bool {
++	return a.Latitude() == b.Latitude() && a.Longitude() == b.Longitude()
++}
++
++// previousWay finds the single way that feeds the current way at its start in
++// the direction of travel. Anything other than exactly one unambiguous,
++// direction-compatible candidate is treated as unknown so no limit is hidden.
++func previousWay(currentWay Way, currentIsForward bool, offline Offline) (Way, bool, bool) {
++	if !currentWay.HasNodes() {
++		return Way{}, false, false
++	}
++	nodes, err := currentWay.Nodes()
++	if err != nil || nodes.Len() < 2 {
++		return Way{}, false, false
++	}
++
++	var startNode Coordinates
++	if currentIsForward {
++		startNode = nodes.At(0)
++	} else {
++		startNode = nodes.At(nodes.Len() - 1)
++	}
++
++	matchingWays, err := MatchingWays(currentWay, offline, startNode)
++	if err != nil {
++		return Way{}, false, false
++	}
++
++	var result Way
++	resultForward := false
++	found := 0
++	for _, candidate := range matchingWays {
++		if !candidate.HasNodes() {
++			continue
++		}
++		candidateNodes, err := candidate.Nodes()
++		if err != nil || candidateNodes.Len() < 2 {
++			continue
++		}
++
++		startsHere := sameCoordinate(candidateNodes.At(0), startNode)
++		endsHere := sameCoordinate(candidateNodes.At(candidateNodes.Len()-1), startNode)
++		if startsHere == endsHere {
++			// The candidate only touches the node in an ambiguous way, such as
++			// a loop, or does not actually connect to it.
++			continue
++		}
++
++		candidateForward := !NextIsForward(candidate, startNode)
++		if candidate.OneWay() && !candidateForward {
++			continue
++		}
++		if _, ok := effectiveSpeedLimit(candidate, candidateForward); !ok {
++			continue
++		}
++
++		found++
++		if found > 1 {
++			return Way{}, false, false
++		}
++		result = candidate
++		resultForward = candidateForward
++	}
++
++	if found != 1 {
++		return Way{}, false, false
++	}
++	return result, resultForward, true
++}
++
++// currentSpeedLimit returns the effective current limit, normalized to the
++// matching surrounding limits when the vehicle is on a short isolated section.
++func currentSpeedLimit(state *State, offline Offline) float64 {
++	current := speedLimitSection{state.CurrentWay.Way, state.CurrentWay.OnWay.IsForward}
++	speed, ok := effectiveSpeedLimit(current.way, current.isForward)
++	if !ok {
++		return 0
++	}
++	if len(state.NextWays) == 0 {
++		return speed
++	}
++
++	nextSpeed, nextOK := effectiveSpeedLimit(state.NextWays[0].Way, state.NextWays[0].IsForward)
++	if !nextOK {
++		return speed
++	}
++
++	previous, previousForward, ok := previousWay(current.way, current.isForward, offline)
++	if !ok {
++		return speed
++	}
++	previousSpeed, previousOK := effectiveSpeedLimit(previous, previousForward)
++	if !previousOK {
++		return speed
++	}
++
++	if isIsolatedShortSpeedLimit(current, previousSpeed, nextSpeed, true, true) {
++		return previousSpeed
++	}
++	return speed
++}
+diff --git a/speed_limit_filter_test.go b/speed_limit_filter_test.go
+new file mode 100644
+index 0000000..6161420
+--- /dev/null
++++ b/speed_limit_filter_test.go
+@@ -0,0 +1,323 @@
++package main
++
++import (
++	"math"
++	"testing"
++
++	"capnproto.org/go/capnp/v3"
++)
++
++// Speed limits are stored in metres per second, the unit ParseMaxSpeed returns.
++// Use parsed values so fixtures match what the offline database contains.
++var (
++	speedLimitTest100 = ParseMaxSpeed("100")
++	speedLimitTest90  = ParseMaxSpeed("90")
++	speedLimitTest80  = ParseMaxSpeed("80")
++	speedLimitTest50  = ParseMaxSpeed("50")
++)
++
++type speedLimitTestSpec struct {
++	length           float64
++	maxSpeed         float64
++	maxSpeedForward  float64
++	maxSpeedBackward float64
++	oneWay           bool
++}
++
++func speedLimitTestChain(t *testing.T, specs ...speedLimitTestSpec) ([]Way, Offline) {
++	t.Helper()
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	offline, err := NewOffline(seg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wayList, err := offline.NewWays(int32(len(specs)))
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	ways := make([]Way, 0, len(specs))
++	metersToLat := 1.0 / (R * TO_RADIANS)
++	offset := 0.0
++	for i, spec := range specs {
++		way := wayList.At(i)
++		nodes, err := way.NewNodes(2)
++		if err != nil {
++			t.Fatal(err)
++		}
++		start := offset * metersToLat
++		end := (offset + spec.length) * metersToLat
++		nodes.At(0).SetLatitude(start)
++		nodes.At(0).SetLongitude(0)
++		nodes.At(1).SetLatitude(end)
++		nodes.At(1).SetLongitude(0)
++
++		way.SetMinLat(start)
++		way.SetMaxLat(end)
++		way.SetMinLon(0)
++		way.SetMaxLon(0)
++		way.SetMaxSpeed(spec.maxSpeed)
++		way.SetMaxSpeedForward(spec.maxSpeedForward)
++		way.SetMaxSpeedBackward(spec.maxSpeedBackward)
++		way.SetOneWay(spec.oneWay)
++
++		ways = append(ways, way)
++		offset += spec.length
++	}
++	return ways, offline
++}
++
++func speedLimitTestCoordinate(t *testing.T, way Way, isForward bool) Coordinates {
++	t.Helper()
++	nodes, err := way.Nodes()
++	if err != nil || nodes.Len() == 0 {
++		t.Fatal(err)
++	}
++	index := 0
++	if !isForward {
++		index = nodes.Len() - 1
++	}
++	return nodes.At(index)
++}
++
++func speedLimitTestPosition(t *testing.T, way Way, isForward bool) Position {
++	t.Helper()
++	coordinate := speedLimitTestCoordinate(t, way, isForward)
++	return Position{
++		Latitude:  coordinate.Latitude(),
++		Longitude: coordinate.Longitude(),
++	}
++}
++
++func speedLimitTestNextWays(t *testing.T, ways ...Way) []NextWayResult {
++	t.Helper()
++	nextWays := make([]NextWayResult, 0, len(ways))
++	for _, way := range ways {
++		nextWays = append(nextWays, NextWayResult{
++			Way:           way,
++			IsForward:     true,
++			StartPosition: speedLimitTestCoordinate(t, way, true),
++		})
++	}
++	return nextWays
++}
++
++func speedLimitTestState(t *testing.T, current Way, next ...Way) *State {
++	t.Helper()
++	return &State{
++		CurrentWay: CurrentWay{Way: current, OnWay: OnWayResult{IsForward: true}},
++		NextWays:   speedLimitTestNextWays(t, next...),
++		Position:   speedLimitTestPosition(t, current, true),
++	}
++}
++
++func requireSpeedLimitDistance(t *testing.T, got, want float64) {
++	t.Helper()
++	if math.Abs(got-want) > 0.5 {
++		t.Fatalf("distance = %.1f m, want %.1f m", got, want)
++	}
++}
++
++func TestKnownShortSpeedLimitExcursionIsNormalized(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80, oneWay: true},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	previous, shortWay, nextWay := ways[0], ways[1], ways[2]
++
++	// On the short way the current limit must read as the 100 km/h surroundings.
++	onShortWay := speedLimitTestState(t, shortWay, nextWay)
++	if got := currentSpeedLimit(onShortWay, offline); got != speedLimitTest100 {
++		t.Fatalf("current limit on short way = %.4f m/s, want %.4f m/s", got, speedLimitTest100)
++	}
++	if got := calculateNextSpeedLimit(onShortWay, speedLimitTest100, offline); got.Speedlimit != 0 {
++		t.Fatalf("upcoming limit after normalized current way = %.4f m/s, want none", got.Speedlimit)
++	}
++
++	// Approaching the short way must not report an 80 km/h boundary at all.
++	beforeShortWay := speedLimitTestState(t, previous, shortWay, nextWay)
++	if got := calculateNextSpeedLimit(beforeShortWay, speedLimitTest100, offline); got.Speedlimit != 0 {
++		t.Fatalf("upcoming limit approaching short way = %.4f m/s, want none", got.Speedlimit)
++	}
++}
++
++func TestKnownShortSpeedLimitWithParsed100IsSuppressed(t *testing.T) {
++	ways, _ := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: ParseMaxSpeed("100")},
++		speedLimitTestSpec{length: 25.9, maxSpeed: ParseMaxSpeed("80"), oneWay: true},
++		speedLimitTestSpec{length: 100, maxSpeed: ParseMaxSpeed("100")},
++	)
++	section := speedLimitSection{ways[1], true}
++	if !isIsolatedShortSpeedLimit(section, ParseMaxSpeed("100"), ParseMaxSpeed("100"), true, true) {
++		t.Fatal("25.9 m way between parsed 100 km/h limits should be suppressed")
++	}
++}
++
++func TestShortSpeedLimitWithDifferentNeighborsRemains(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest90},
++	)
++	state := speedLimitTestState(t, ways[0], ways[1], ways[2])
++
++	got := calculateNextSpeedLimit(state, speedLimitTest100, offline)
++	if got.Speedlimit != speedLimitTest80 {
++		t.Fatalf("upcoming limit = %.4f m/s, want %.4f m/s", got.Speedlimit, speedLimitTest80)
++	}
++	requireSpeedLimitDistance(t, got.Distance, 100)
++}
++
++func TestLongIsolatedSpeedLimitRemains(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 90, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	state := speedLimitTestState(t, ways[0], ways[1], ways[2])
++
++	got := calculateNextSpeedLimit(state, speedLimitTest100, offline)
++	if got.Speedlimit != speedLimitTest80 {
++		t.Fatalf("upcoming limit = %.4f m/s, want %.4f m/s", got.Speedlimit, speedLimitTest80)
++	}
++	requireSpeedLimitDistance(t, got.Distance, 100)
++}
++
++func TestIsolatedSpeedLimitDurationCutoffUsesNeighborSpeed(t *testing.T) {
++	// 83.2 m is just under three seconds at 100 km/h and is suppressed.
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 83.2, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	state := speedLimitTestState(t, ways[0], ways[1], ways[2])
++	if got := calculateNextSpeedLimit(state, speedLimitTest100, offline); got.Speedlimit != 0 {
++		t.Fatalf("under-three-second upcoming limit = %.4f m/s, want suppressed", got.Speedlimit)
++	}
++
++	// 83.5 m is just over three seconds at 100 km/h and remains visible.
++	ways, offline = speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 83.5, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	state = speedLimitTestState(t, ways[0], ways[1], ways[2])
++	if got := calculateNextSpeedLimit(state, speedLimitTest100, offline); got.Speedlimit != speedLimitTest80 {
++		t.Fatalf("over-three-second upcoming limit = %.4f m/s, want %.4f m/s", got.Speedlimit, speedLimitTest80)
++	}
++
++	// The same 60 m excursion is short at 100 km/h but long at 50 km/h.
++	ways, offline = speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 60, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	if !isIsolatedShortSpeedLimit(speedLimitSection{ways[1], true}, speedLimitTest100, speedLimitTest100, true, true) {
++		t.Fatal("60 m section should be under three seconds at 100 km/h")
++	}
++	if isIsolatedShortSpeedLimit(speedLimitSection{ways[1], true}, speedLimitTest50, speedLimitTest50, true, true) {
++		t.Fatal("60 m section should exceed three seconds at 50 km/h")
++	}
++}
++
++func TestDirectionSpecificSpeedLimitsUseTravelDirection(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest90},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80, maxSpeedForward: speedLimitTest100, maxSpeedBackward: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	current, shortWay, nextWay := ways[0], ways[1], ways[2]
++
++	if got, ok := effectiveSpeedLimit(shortWay, true); !ok || got != speedLimitTest100 {
++		t.Fatalf("forward effective limit = %.4f m/s, want %.4f m/s", got, speedLimitTest100)
++	}
++	if got, ok := effectiveSpeedLimit(shortWay, false); !ok || got != speedLimitTest80 {
++		t.Fatalf("backward effective limit = %.4f m/s, want %.4f m/s", got, speedLimitTest80)
++	}
++
++	// The travel direction sees 100 km/h, so the 80 km/h backward tag must not
++	// turn this into an 80 km/h upcoming change.
++	state := speedLimitTestState(t, current, shortWay, nextWay)
++	got := calculateNextSpeedLimit(state, speedLimitTest90, offline)
++	if got.Speedlimit != speedLimitTest100 {
++		t.Fatalf("upcoming limit = %.4f m/s, want direction-specific %.4f m/s", got.Speedlimit, speedLimitTest100)
++	}
++	requireSpeedLimitDistance(t, got.Distance, 100)
++}
++
++func TestDirectionSpecificLimitIsOnlySuppressedInTravelDirection(t *testing.T) {
++	ways, _ := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest100, maxSpeedForward: speedLimitTest80, maxSpeedBackward: speedLimitTest100},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	shortWay := ways[1]
++	section := speedLimitSection{shortWay, true}
++
++	if !isIsolatedShortSpeedLimit(section, speedLimitTest100, speedLimitTest100, true, true) {
++		t.Fatal("forward 80 km/h limit should be a suppressible excursion between 100 km/h limits")
++	}
++	section.isForward = false
++	if isIsolatedShortSpeedLimit(section, speedLimitTest100, speedLimitTest100, true, true) {
++		t.Fatal("backward 100 km/h limit must not be suppressed as an excursion")
++	}
++}
++
++func TestLaterGenuineSpeedLimitAfterSuppressedSection(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest80},
++	)
++	state := speedLimitTestState(t, ways[0], ways[1], ways[2], ways[3])
++
++	got := calculateNextSpeedLimit(state, speedLimitTest100, offline)
++	if got.Speedlimit != speedLimitTest80 {
++		t.Fatalf("upcoming limit = %.4f m/s, want %.4f m/s", got.Speedlimit, speedLimitTest80)
++	}
++	// Current way (100 m) + suppressed short way (25.9 m) + middle way (100 m).
++	requireSpeedLimitDistance(t, got.Distance, 225.9)
++
++	metersToLat := 1.0 / (R * TO_RADIANS)
++	if math.Abs(got.Latitude-225.9*metersToLat) > 1e-9 {
++		t.Fatalf("boundary latitude = %.12f, want %.12f", got.Latitude, 225.9*metersToLat)
++	}
++}
++
++func TestCurrentWayExcursionDoesNotDip(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80, oneWay: true},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest80},
++	)
++	shortWay := ways[1]
++	state := speedLimitTestState(t, shortWay, ways[2], ways[3])
++
++	if got := currentSpeedLimit(state, offline); got != speedLimitTest100 {
++		t.Fatalf("current limit = %.4f m/s, want %.4f m/s while on short way", got, speedLimitTest100)
++	}
++	got := calculateNextSpeedLimit(state, speedLimitTest100, offline)
++	if got.Speedlimit != speedLimitTest80 {
++		t.Fatalf("upcoming limit = %.4f m/s, want later genuine %.4f m/s", got.Speedlimit, speedLimitTest80)
++	}
++	// Short way (25.9 m) + following 100 km/h way (100 m).
++	requireSpeedLimitDistance(t, got.Distance, 125.9)
++}
++
++func TestShortCurrentLimitWithoutNextWayIsNotSuppressed(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80},
++	)
++	state := speedLimitTestState(t, ways[1])
++
++	if got := currentSpeedLimit(state, offline); got != speedLimitTest80 {
++		t.Fatalf("current limit = %.4f m/s, want unsuppressed %.4f m/s without next topology", got, speedLimitTest80)
++	}
++}
