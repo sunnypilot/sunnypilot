@@ -11,7 +11,7 @@ import numpy as np
 from tinygrad import Tensor
 from tinygrad.codegen.compile import lower_and_compile
 
-from openpilot.selfdrive.modeld.helpers import MODELS_DIR
+from openpilot.common.basedir import BASEDIR
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from .geometry import C4_CAM, rot_from_rotvec
 from .meter import IDENTITY
@@ -29,7 +29,7 @@ def _page_aligned(a: np.ndarray) -> np.ndarray:
 
 
 def _load(name: str, src_wh: tuple[int, int]):
-  with open(MODELS_DIR / f'reproject_c4_{name}_{src_wh[0]}x{src_wh[1]}_tinygrad.pkl', 'rb') as f:
+  with open(f'{BASEDIR}/openpilot/sunnypilot/modeld_v2/models/reproject_c4_{name}_{src_wh[0]}x{src_wh[1]}_tinygrad.pkl', 'rb') as f:
     run = pickle.load(f)['run']
   run.captured._linear = lower_and_compile(run.captured._linear)
   return run
