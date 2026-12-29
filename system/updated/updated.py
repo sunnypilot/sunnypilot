@@ -82,7 +82,8 @@ def set_consistent_flag(consistent: bool) -> None:
 
 def parse_release_notes(basedir: str) -> bytes:
   try:
-    with open(os.path.join(basedir, "RELEASES.md"), "rb") as f:
+    changelog = os.path.join(basedir, "CHANGELOG.md")
+    with open(changelog if os.path.isfile(changelog) else os.path.join(basedir, "RELEASES.md"), "rb") as f:
       r = f.read().split(b'\n\n', 1)[0]  # Slice latest release notes
     try:
       return bytes(parse_markdown(r.decode("utf-8")), encoding="utf-8")
@@ -207,10 +208,19 @@ def handle_agnos_update() -> None:
   # prevent an openpilot getting swapped in with a mismatched or partially downloaded agnos
   set_consistent_flag(False)
 
+  manifest = "system/hardware/tici/agnos.json"
+  if HARDWARE.get_device_type() == "tici":
+    # newer branches have the comma 3X and four AGNOS there, its bootloaders brick the comma three
+    manifest = "openpilot/common/hardware/comma/agnos_tici.json"
+    if not os.path.isfile(os.path.join(OVERLAY_MERGED, manifest)):
+      manifest = "sunnypilot/system/hardware/c3/agnos.json"
+  manifest_path = os.path.join(OVERLAY_MERGED, manifest)
+  if not os.path.isfile(manifest_path):
+    raise RuntimeError(f"no AGNOS {updated_version} for this device")
+
   cloudlog.info(f"Beginning background installation for AGNOS {updated_version}")
   set_offroad_alert("Offroad_NeosUpdate", True)
 
-  manifest_path = os.path.join(OVERLAY_MERGED, "system/hardware/tici/agnos.json")
   target_slot_number = get_target_slot_number()
   flash_agnos_update(manifest_path, target_slot_number, cloudlog)
   set_offroad_alert("Offroad_NeosUpdate", False)
@@ -294,7 +304,8 @@ class Updater:
       try:
         branch = self.get_branch(basedir)
         commit = self.get_commit_hash(basedir)[:7]
-        with open(os.path.join(basedir, "common", "version.h")) as f:
+        version_h = os.path.join(basedir, "openpilot", "sunnypilot", "common", "version.h")
+        with open(version_h if os.path.isfile(version_h) else os.path.join(basedir, "common", "version.h")) as f:
           version = f.read().split('"')[1]
 
         commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
