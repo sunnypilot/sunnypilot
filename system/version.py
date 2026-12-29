@@ -14,6 +14,17 @@ RELEASE_BRANCHES = ['release3-staging', 'release3', 'nightly']
 RELEASE_SP_BRANCHES = ['release-c3']
 TESTED_BRANCHES = RELEASE_BRANCHES + RELEASE_SP_BRANCHES + ['devel', 'devel-staging', 'staging-c3']
 
+SP_BRANCH_MIGRATIONS = {
+  ("tici", "staging-tici"): "staging",
+  ("tici", "staging-c3-new"): "staging",
+  ("tici", "staging-c3"): "staging",
+  ("tici", "dev-c3-new"): "dev",
+  ("tici", "dev-c3"): "dev",
+  ("tici", "master-tici"): "master",
+  ("tici", "master-dev-c3-new"): "master-dev",
+  ("tici", "master-dev-c3"): "master-dev",
+}
+
 BUILD_METADATA_FILENAME = "build.json"
 
 training_version: bytes = b"0.2.0"
