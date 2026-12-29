@@ -263,6 +263,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TurnPocketMerge", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"TurnPocketSpeed", {PERSISTENT | BACKUP, FLOAT, "10.0"}},
     {"LeftLineGuard", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TurnPersonality", {PERSISTENT | BACKUP, INT, "0"}},
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
