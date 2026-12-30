@@ -16,11 +16,17 @@ function agnos_init {
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
+    if grep -q "comma tici" /sys/firmware/devicetree/base/model; then
+      TICI=1
+      MANIFEST="$DIR/openpilot/common/hardware/comma/agnos_tici.json"
+    fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
     while true; do
       "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      # the updater doesn't run on the comma three's AGNOS 12
+      [ -n "$TICI" ] && "$AGNOS_PY" --swap "$MANIFEST" && sudo reboot
     done
   fi
 }

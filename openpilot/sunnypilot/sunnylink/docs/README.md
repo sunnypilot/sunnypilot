@@ -156,7 +156,7 @@ The tables below describe the **compiled** `settings_ui.json` schema — what th
 
 **Enablement rules**: Grayed out (disabled) when rules fail. Frontend shows a contextual badge explaining why.
 
-**Capability fields** (referenced in rules): `has_longitudinal_control`, `has_icbm`, `icbm_available`, `torque_allowed`, `brand`, `pcm_cruise`, `alpha_long_available`, `steer_control_type`, `has_bsm`, `is_release`, `is_sp_release`, `is_development`, `tesla_has_vehicle_bus`, `has_stop_and_go`, `stock_longitudinal`
+**Capability fields** (referenced in rules): `has_longitudinal_control`, `has_icbm`, `icbm_available`, `torque_allowed`, `brand`, `pcm_cruise`, `alpha_long_available`, `steer_control_type`, `has_bsm`, `is_release`, `is_sp_release`, `is_development`, `tesla_has_vehicle_bus`, `has_stop_and_go`, `stock_longitudinal`, `toyota_enhanced_bsm_available`
 
 ---
 
@@ -569,7 +569,7 @@ The schema response includes `capability_labels`, which map capability field nam
 The device defines these labels in `capabilities.py:CAPABILITY_LABELS`. Examples:
 
 - `has_longitudinal_control` → "sunnypilot longitudinal control"
-- `torque_allowed` → "torque steering (not available for angle steering vehicles)"
+- `torque_allowed` → "torque steering (not available for angle or curvature steering vehicles)"
 - `brand` → "Vehicle brand"
 
 ### Centralized param enforcement

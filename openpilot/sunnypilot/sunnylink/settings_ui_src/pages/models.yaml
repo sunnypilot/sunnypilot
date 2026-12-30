@@ -66,11 +66,9 @@ sections:
     title: Neural Network Lateral Control (NNLC)
     description: Use a neural network for lateral control instead of the default torque controller.
     visibility:
-    - type: not
-      condition:
-        type: capability
-        field: steer_control_type
-        equals: angle
+    - type: capability
+      field: torque_allowed
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability

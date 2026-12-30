@@ -52,7 +52,13 @@ std::vector<std::string> PandaSafety::fetchCarParams() {
   if (!params_.getBool("ControlsReady")) {
     return {};
   }
-  return {params_.get("CarParams"), params_.get("CarParamsSP")};
+
+  std::string car_params = params_.get("CarParams");
+  std::string car_params_sp = params_.get("CarParamsSP");
+  if (car_params.empty() || car_params_sp.empty()) {
+    return {};
+  }
+  return {car_params, car_params_sp};
 }
 
 // TODO-SP: Use structs instead of vector

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import subprocess
 import sys
 import threading
@@ -7,12 +8,13 @@ from enum import IntEnum
 
 import raylib_nb as rl
 
-from openpilot.common.hardware import PC
+from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.application import gui_app, FontWeight, FONT_SCALE
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 
+NVME = "/dev/nvme0n1"
 USERDATA = "/dev/disk/by-partlabel/userdata"
 TIMEOUT = 3*60
 
@@ -48,6 +50,11 @@ class Reset(Widget):
     if PC:
       return
 
+    # Best effort to wipe NVMe
+    if HARDWARE.get_device_type() == "tici" and os.path.exists(NVME):
+      subprocess.run(f"sudo umount {NVME}", shell=True)
+      subprocess.run(f"yes | sudo mkfs.ext4 {NVME}", shell=True)
+
     # Removing data and formatting
     rm = subprocess.run("sudo rm -rf /data/*", shell=True).returncode
     subprocess.run(f"sudo umount {USERDATA}", shell=True)
@@ -67,7 +74,7 @@ class Reset(Widget):
       self._previous_reset_state = self._reset_state
       self._timeout_st = time.monotonic()
     elif self._reset_state != ResetState.RESETTING and (time.monotonic() - self._timeout_st) > TIMEOUT:
-      exit(0)
+      sys.exit(0)
 
   def _render(self, _):
     content_rect = rl.Rectangle(45, 200, self._rect.width - 90, self._rect.height - 245)

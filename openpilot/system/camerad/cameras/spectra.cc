@@ -12,6 +12,7 @@
 #include "media/cam_isp_ife.h"
 #include "media/cam_sync.h"
 
+#include "common/hardware/hw.h"
 #include "common/util.h"
 #include "common/swaglog.h"
 #include "system/camerad/cameras/ife.h"
@@ -1044,9 +1045,12 @@ bool SpectraCamera::openSensor() {
     return (sensors_init() == 0);
   };
 
+  const bool is_tici = Hardware::get_device_type() == cereal::InitData::DeviceType::TICI;
+
   // Figure out which sensor we have
   if (!init_sensor_lambda(new OS04C10) &&
-      !init_sensor_lambda(new OX03C10)) {
+      !init_sensor_lambda(new OX03C10) &&
+      !(is_tici && init_sensor_lambda(new AR0231))) {
     LOGE("** sensor %d FAILED bringup, disabling", cc.camera_num);
     enabled = false;
     return false;

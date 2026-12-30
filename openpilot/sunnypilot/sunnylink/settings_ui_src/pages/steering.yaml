@@ -105,11 +105,9 @@ sections:
     title: Enforce Torque Lateral Control
     description: Enable this to enforce sunnypilot to steer with Torque lateral control.
     visibility:
-    - type: not
-      condition:
-        type: capability
-        field: steer_control_type
-        equals: angle
+    - type: capability
+      field: torque_allowed
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -132,11 +130,9 @@ sections:
       title: Lateral Jerk Torque Controller
       description: Looks ahead at planned steering to reduce sudden corrections, so the wheel moves more smoothly through turns. Works with Self-Tune and custom tuning. Thanks to @twilsonco for the implementation.
       visibility:
-      - type: not
-        condition:
-          type: capability
-          field: steer_control_type
-          equals: angle
+      - type: capability
+        field: torque_allowed
+        equals: true
       enablement:
       - $ref: '#/macros/offroad'
       - type: param
@@ -224,7 +220,7 @@ sections:
       description: Select the version of Torque Control Tune to use.
       options:
       - value: ''
-        label: Default
+        label: Default (v1.0)
       - value: 1.0
         label: v1.0
       - value: 0.0
