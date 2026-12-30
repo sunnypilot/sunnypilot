@@ -1,7 +1,7 @@
 name: Mapd Build
 
 on:
-  pull_request:
+  pull_request_target:
     paths:
       - 'openpilot/third_party/mapd_pfeiferj/**'
       - 'openpilot/sunnypilot/mapd/tests/mapd_hash'
@@ -13,11 +13,17 @@ permissions:
 
 jobs:
   rebuild:
-    runs-on: ubuntu-latest
+    # Self-hosted runners only execute builds from branches in this repo.
+    # Fork PRs are skipped before any PR code is checked out.
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Install pinned Go
         shell: bash
