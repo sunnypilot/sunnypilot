@@ -13,9 +13,7 @@ permissions:
 jobs:
   check:
     if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on:
-      group: sunnypilot-trusted-ci
-      labels: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64]
 
     steps:
       - name: Checkout
