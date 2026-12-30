@@ -12,7 +12,7 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 
 LANE_WIDTH_DEFAULT = 3.6  # m
 LANE_WIDTH_CLIP = (2.4, 4.5)  # m
-LOOKAHEAD_TIME = 1.5  # s
+LOOKAHEAD_TIME = 1.2  # s
 MIN_LOOKAHEAD = 10.0  # m
 MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
@@ -43,7 +43,6 @@ class Blendful:
     self.model_curvature = 0.0
     self.ref = None
     self.jumped = np.zeros(2)
-    self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
@@ -61,7 +60,6 @@ class Blendful:
       self.going_around = False
       self.ref = None
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
-    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, DT_MDL]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
@@ -75,6 +73,8 @@ class Blendful:
     self._jumps(lines[1:3], v_ego, plan[0, YAW_RATE] if plan.shape[-1] > YAW_RATE else model_curvature * v_ego,
                 np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [JUMP_TAU, 0.0]), lookahead)
     held = bool(np.any((self.jumped > 0) & (self.jumped < JUMP_ACCEPT)))
+    lines = lines.copy()
+    lines[1:3] = self.ref
     stds = model_output['lane_lines_stds'][0, :, :, 0]
 
     lone_weight = np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 1.0])  # 0.5 on straights, 1.0 in curves
