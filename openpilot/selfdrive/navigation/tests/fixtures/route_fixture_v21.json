@@ -1,0 +1,510 @@
+{
+  "name": "V-21 filtered short-limit with exit curve",
+  "description": "OSRM route geometry from the V-21 start through the filtered short-limit way 468909404 and onto the curved motorway-link ramp at OSM way 23388202. The route geometry is 70 OSM-derived vertices over 2402.0 m.",
+  "start": {
+    "latitude": 39.4918244,
+    "longitude": -0.3353381
+  },
+  "end": {
+    "latitude": 39.4837771,
+    "longitude": -0.347615
+  },
+  "coordinates": [
+    [
+      -0.335338,
+      39.491824
+    ],
+    [
+      -0.336951,
+      39.490935
+    ],
+    [
+      -0.337816,
+      39.490393
+    ],
+    [
+      -0.343293,
+      39.486886
+    ],
+    [
+      -0.343521,
+      39.486734
+    ],
+    [
+      -0.343641,
+      39.48665
+    ],
+    [
+      -0.34373,
+      39.486628
+    ],
+    [
+      -0.34663,
+      39.484765
+    ],
+    [
+      -0.347479,
+      39.484247
+    ],
+    [
+      -0.348338,
+      39.483717
+    ],
+    [
+      -0.349194,
+      39.483172
+    ],
+    [
+      -0.349711,
+      39.48287
+    ],
+    [
+      -0.350786,
+      39.482233
+    ],
+    [
+      -0.350834,
+      39.482213
+    ],
+    [
+      -0.350874,
+      39.482197
+    ],
+    [
+      -0.351132,
+      39.482112
+    ],
+    [
+      -0.351193,
+      39.482126
+    ],
+    [
+      -0.351279,
+      39.482139
+    ],
+    [
+      -0.351366,
+      39.482143
+    ],
+    [
+      -0.351453,
+      39.482139
+    ],
+    [
+      -0.351539,
+      39.482127
+    ],
+    [
+      -0.351623,
+      39.482107
+    ],
+    [
+      -0.35169,
+      39.482084
+    ],
+    [
+      -0.351753,
+      39.482056
+    ],
+    [
+      -0.351813,
+      39.482023
+    ],
+    [
+      -0.351868,
+      39.481985
+    ],
+    [
+      -0.351918,
+      39.481943
+    ],
+    [
+      -0.351961,
+      39.481898
+    ],
+    [
+      -0.351999,
+      39.481849
+    ],
+    [
+      -0.352029,
+      39.481797
+    ],
+    [
+      -0.352042,
+      39.48177
+    ],
+    [
+      -0.352061,
+      39.481721
+    ],
+    [
+      -0.352073,
+      39.48167
+    ],
+    [
+      -0.352079,
+      39.481618
+    ],
+    [
+      -0.352078,
+      39.481562
+    ],
+    [
+      -0.352071,
+      39.481507
+    ],
+    [
+      -0.352048,
+      39.481432
+    ],
+    [
+      -0.352012,
+      39.48136
+    ],
+    [
+      -0.351963,
+      39.481293
+    ],
+    [
+      -0.351903,
+      39.481232
+    ],
+    [
+      -0.351832,
+      39.481178
+    ],
+    [
+      -0.351752,
+      39.481132
+    ],
+    [
+      -0.351716,
+      39.481115
+    ],
+    [
+      -0.351664,
+      39.481095
+    ],
+    [
+      -0.351571,
+      39.481068
+    ],
+    [
+      -0.351417,
+      39.481052
+    ],
+    [
+      -0.351267,
+      39.481052
+    ],
+    [
+      -0.351159,
+      39.48107
+    ],
+    [
+      -0.351061,
+      39.4811
+    ],
+    [
+      -0.350935,
+      39.481158
+    ],
+    [
+      -0.350833,
+      39.481233
+    ],
+    [
+      -0.350787,
+      39.481279
+    ],
+    [
+      -0.350745,
+      39.481331
+    ],
+    [
+      -0.350711,
+      39.481386
+    ],
+    [
+      -0.350705,
+      39.481399
+    ],
+    [
+      -0.350699,
+      39.481411
+    ],
+    [
+      -0.350677,
+      39.481468
+    ],
+    [
+      -0.350663,
+      39.481527
+    ],
+    [
+      -0.350658,
+      39.481587
+    ],
+    [
+      -0.350658,
+      39.481597
+    ],
+    [
+      -0.350448,
+      39.481759
+    ],
+    [
+      -0.350411,
+      39.481789
+    ],
+    [
+      -0.350382,
+      39.481812
+    ],
+    [
+      -0.350128,
+      39.482016
+    ],
+    [
+      -0.349952,
+      39.482133
+    ],
+    [
+      -0.349706,
+      39.482297
+    ],
+    [
+      -0.348913,
+      39.482844
+    ],
+    [
+      -0.348604,
+      39.483073
+    ],
+    [
+      -0.348148,
+      39.483417
+    ],
+    [
+      -0.347615,
+      39.483777
+    ]
+  ],
+  "mapbox_annotation": null,
+  "osm_live": {
+    "current_ms": 27.7778,
+    "current_valid": true,
+    "ahead_ms": 0,
+    "ahead_distance_m": 0,
+    "ahead_valid": false
+  },
+  "defaults": {
+    "v_cruise_kph": 100,
+    "assumed_v_ego_kph": 45
+  },
+  "route_source": "OSRM route over OpenStreetMap road geometry; OSM tile attribution is shown in preview.",
+  "osm_ways": [
+    {
+      "way_id": 1120663680,
+      "start_m": 0.0,
+      "end_m": 170.31,
+      "maxspeed_kph": 100.0,
+      "maxspeed_tag": "100",
+      "highway": "motorway",
+      "ref": "V-21",
+      "oneway": true
+    },
+    {
+      "way_id": 12771710,
+      "start_m": 170.31,
+      "end_m": 877.32,
+      "maxspeed_kph": 100.0,
+      "maxspeed_tag": "100",
+      "highway": "motorway",
+      "ref": "V-21",
+      "oneway": true
+    },
+    {
+      "way_id": 468909404,
+      "start_m": 877.32,
+      "end_m": 903.2,
+      "maxspeed_kph": 80.0,
+      "maxspeed_tag": "80",
+      "highway": "motorway",
+      "ref": "V-21",
+      "oneway": true
+    },
+    {
+      "way_id": 468909403,
+      "start_m": 903.2,
+      "end_m": 917.11,
+      "maxspeed_kph": 100.0,
+      "maxspeed_tag": "100",
+      "highway": "motorway",
+      "ref": "V-21",
+      "oneway": true
+    },
+    {
+      "way_id": 468909344,
+      "start_m": 917.11,
+      "end_m": 1249.26,
+      "maxspeed_kph": 100.0,
+      "maxspeed_tag": "100",
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 84202780,
+      "start_m": 1249.26,
+      "end_m": 1532.03,
+      "maxspeed_kph": 80.0,
+      "maxspeed_tag": "80",
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 468909345,
+      "start_m": 1532.03,
+      "end_m": 1587.74,
+      "maxspeed_kph": 50.0,
+      "maxspeed_tag": "50",
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 468909346,
+      "start_m": 1587.74,
+      "end_m": 1736.86,
+      "maxspeed_kph": 50.0,
+      "maxspeed_tag": "50",
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 191617370,
+      "start_m": 1736.86,
+      "end_m": 1742.33,
+      "maxspeed_kph": 30.0,
+      "maxspeed_tag": "30",
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 1395858849,
+      "start_m": 1742.33,
+      "end_m": 1779.95,
+      "maxspeed_kph": 30.0,
+      "maxspeed_tag": "30",
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 1395858847,
+      "start_m": 1779.95,
+      "end_m": 1850.84,
+      "maxspeed_kph": 30.0,
+      "maxspeed_tag": "30",
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 1395858848,
+      "start_m": 1850.84,
+      "end_m": 1863.19,
+      "maxspeed_kph": 30.0,
+      "maxspeed_tag": "30",
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 191617368,
+      "start_m": 1863.19,
+      "end_m": 1957.96,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 191617369,
+      "start_m": 1957.96,
+      "end_m": 1989.15,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 463422054,
+      "start_m": 1989.15,
+      "end_m": 2007.7,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 12119234,
+      "start_m": 2007.7,
+      "end_m": 2044.19,
+      "maxspeed_kph": null,
+      "maxspeed_tag": "ES:urban",
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 1077204304,
+      "start_m": 2044.19,
+      "end_m": 2045.3,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 12771700,
+      "start_m": 2045.3,
+      "end_m": 2130.4,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "primary",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 428764964,
+      "start_m": 2130.4,
+      "end_m": 2286.45,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    },
+    {
+      "way_id": 428764968,
+      "start_m": 2286.45,
+      "end_m": 2402.04,
+      "maxspeed_kph": null,
+      "maxspeed_tag": null,
+      "highway": "motorway_link",
+      "ref": null,
+      "oneway": true
+    }
+  ],
+  "osm_ways_source": "OSM way maxspeed tags along this route, snapshot 2026-12-29: OSRM node ids matched to Overpass ways. Distances are OSRM segment lengths; a way without a numeric maxspeed tag is a gap."
+}

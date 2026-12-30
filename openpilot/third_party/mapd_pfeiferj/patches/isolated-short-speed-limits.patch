@@ -98,15 +98,15 @@ new file mode 100644
 index 0000000..e1ebee1
 --- /dev/null
 +++ b/speed_limit_filter.go
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,178 @@
 +package main
 +
 +// isolatedSpeedLimitMaxSeconds caps the travel time of an isolated speed-limit
-+// excursion. Use the matching neighboring posted speed, not live vehicle speed,
++// excursion. Use the slower neighboring posted speed, not live vehicle speed,
 +// so the same OSM section is normalized consistently on every pass. The known
 +// bad V-21 way 468909404 is 25.9 m between 100 km/h ways (about 0.93 seconds).
 +// Three seconds gives it room while avoiding a broad distance-only filter.
-+// Suppression still requires matching known neighbours and unambiguous topology.
++// Suppression still requires known neighbours and unambiguous topology.
 +const isolatedSpeedLimitMaxSeconds = 3.0
 +
 +type speedLimitSection struct {
@@ -143,23 +143,33 @@ index 0000000..e1ebee1
 +	return length, true
 +}
 +
-+// isIsolatedShortSpeedLimit reports whether a short section is a single
-+// excursion between equal, known neighbouring effective limits.
++// isIsolatedShortSpeedLimit reports a short isolated limit excursion. It
++// accepts any changed limit between equal neighbours, plus a short higher
++// spike between two lower neighbours (which may differ). Lower limits between
++// different neighbours remain visible because either could be a genuine cap.
 +func isIsolatedShortSpeedLimit(section speedLimitSection, previousSpeed, nextSpeed float64, previousValid, nextValid bool) bool {
-+	if !previousValid || !nextValid || previousSpeed != nextSpeed {
++	if !previousValid || !nextValid {
 +		return false
 +	}
 +	speed, ok := effectiveSpeedLimit(section.way, section.isForward)
-+	if !ok || speed == previousSpeed {
++	if !ok {
++		return false
++	}
++	equalNeighbourExcursion := previousSpeed == nextSpeed && speed != previousSpeed
++	shortHigherSpike := speed > previousSpeed && speed > nextSpeed
++	if !equalNeighbourExcursion && !shortHigherSpike {
 +		return false
 +	}
 +	length, ok := wayLengthMeters(section.way)
 +	if !ok {
 +		return false
 +	}
-+	// MaxSpeed* already stores metres per second (ParseMaxSpeed converts from
-+	// km/h), so use the neighbouring limit directly as the speed denominator.
++	// MaxSpeed* already stores metres per second. For unequal neighbours, use
++	// the slower limit so the spike must be brief at the conservative speed.
 +	speedMps := previousSpeed
++	if nextSpeed < speedMps {
++		speedMps = nextSpeed
++	}
 +	if speedMps <= 0 {
 +		return false
 +	}

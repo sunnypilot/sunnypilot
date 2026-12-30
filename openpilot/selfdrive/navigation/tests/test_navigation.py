@@ -21,6 +21,7 @@ from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEN
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
 from openpilot.selfdrive.navigation.route import RouteTracker
+from openpilot.selfdrive.navigation.route_profile import route_id
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.selfdrive.navigation.vector_tile import decode_lines, decode_roads
 
@@ -288,6 +289,7 @@ class TestRouteEngine(unittest.TestCase):
     self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0,0;0.002,0')
     options = get.call_args.kwargs['params']
     self.assertEqual((options['access_token'], options['bearings'], options['language']), ('test-token', '90,90;', 'en'))
+    self.assertEqual(options['annotations'], 'maxspeed,distance')  # optional Mapbox route-wide posted limits
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 5)
     self.engine.send_instruction()
     message = self.last_message('navInstruction')
@@ -300,6 +302,16 @@ class TestRouteEngine(unittest.TestCase):
     self.engine.last_position = (0.001, 0)  # at the maneuver
     self.engine.send_instruction()
     self.assertAlmostEqual(self.last_message('navInstruction').navInstruction.maneuverDistance, 0, delta=0.01)
+
+  def test_mapbox_maxspeed_metadata_is_optional_and_attributed(self):
+    coordinates = np.array([[0, 0], [0.001, 0]])
+    metadata = self.engine._speed_limit_metadata(coordinates, {'distance': [111.195, 111.195], 'maxspeed': [50, None]})
+    self.assertEqual(metadata['source'], 'mapbox')
+    self.assertEqual(metadata['route_id'], route_id(coordinates))
+    self.assertAlmostEqual(metadata['maxspeed_ms'][0], 50 / 3.6)
+    self.assertIsNone(metadata['maxspeed_ms'][1])
+    self.assertIsNone(self.engine._speed_limit_metadata(coordinates, None))
+    self.assertIsNone(self.engine._speed_limit_metadata(coordinates, {'maxspeed': [50]}))
 
   def test_banner_selection(self):
     banners = [{'distanceAlongGeometry': 100, 'primary': {'text': 'Turn right', 'type': 'turn', 'modifier': 'right'}},
@@ -489,7 +501,6 @@ class TestRouteTracking(unittest.TestCase):
     self.assertAlmostEqual(tracker.snap(9 * m, 150 * m)[2], 0, places=3)
     self.assertAlmostEqual(tracker.progress, 150, delta=0.5)
     self.assertAlmostEqual(RouteTracker(route).snap(9 * m, 150 * m)[2], 180, places=3)
-
 
 if __name__ == '__main__':
   unittest.main()

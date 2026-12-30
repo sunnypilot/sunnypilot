@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import requests
@@ -10,7 +11,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
-from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
+from openpilot.selfdrive.navigation.route_profile import parse_mapbox_route, parse_maxspeed_annotation, route_id
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -46,6 +48,8 @@ class RouteEngine:
     self.step_idx = None
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
+    self.route_speed_limits = None  # optional Mapbox maxspeed annotation metadata
+    self._speed_limit_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nav-route-limits")
 
     self.recompute_hold = 0
     self.reroute_counter = 0
@@ -113,6 +117,9 @@ class RouteEngine:
       'banner_instructions': 'true',
       'alternatives': 'false',
       'language': lang,
+      # Mapbox route-wide posted limits. This is optional: the Comma proxy may not pass it through, and the route
+      # and profile must work without it. OSM live data remains the only OSM source.
+      'annotations': 'maxspeed,distance',
     }
     if self.last_bearing is not None:
       params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
@@ -125,11 +132,13 @@ class RouteEngine:
         cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
       resp.raise_for_status()
 
-      r = resp.json()
-      if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
-        self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+      parsed = parse_mapbox_route(resp.json())
+      if parsed is not None:
+        self.route = parsed.steps
+        self.route_geometry = parsed.step_geometry
         self.step_idx = 0
+        self.route_speed_limits = self._speed_limit_metadata(parsed.coordinates, parsed.annotation)
+        self._publish_speed_limit_metadata()
       else:
         cloudlog.warning("Got empty route response")
         self.clear_route()
@@ -137,6 +146,34 @@ class RouteEngine:
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
       self.clear_route()
+
+  def _speed_limit_metadata(self, coordinates: np.ndarray, annotation: dict | None) -> dict | None:
+    """Keep Mapbox's optional route-wide posted limits, attributed separately from OSM."""
+    if annotation is None:
+      return None
+    length = float(cumulative_distance(coordinates)[-1]) if len(coordinates) > 1 else None
+    limit = parse_maxspeed_annotation(annotation, route_length=length)
+    if limit is None or not limit.available:
+      return None
+    return {
+      'source': 'mapbox',
+      'route_id': route_id(coordinates),
+      'distances_m': [float(v) for v in limit.distances_m],
+      'maxspeed_ms': [float(v) if np.isfinite(v) else None for v in limit.speeds_ms],
+      'scaled': bool(limit.scaled),
+    }
+
+  def _publish_speed_limit_metadata(self) -> None:
+    self._speed_limit_writer.submit(self._write_speed_limit_metadata, self.route_speed_limits)
+
+  def _write_speed_limit_metadata(self, metadata: dict | None) -> None:
+    try:
+      if metadata is None:
+        self.params.remove("NavRouteSpeedLimits")
+      else:
+        self.params.put("NavRouteSpeedLimits", metadata, block=True)
+    except Exception:  # older params library during a rolling upgrade; route/profile still work without annotations
+      cloudlog.warning("NavRouteSpeedLimits unavailable")
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
@@ -188,6 +225,9 @@ class RouteEngine:
     self.pm.send('navRoute', msg)
 
   def clear_route(self):
+    if self.route_speed_limits is not None:
+      self.route_speed_limits = None
+      self._publish_speed_limit_metadata()
     self.route = None
     self.route_geometry = None
     self.step_idx = None

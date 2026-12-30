@@ -1,0 +1,37 @@
+diff --git a/mapd.go b/mapd.go
+index 822f002..5c0e2d3 100644
+--- a/mapd.go
++++ b/mapd.go
+@@ -150,0 +151,8 @@
++			} else if previousValid && nextMaxSpeed != previousSpeed && previousSpeed > 0 &&
++				wayDistance/previousSpeed <= isolatedSpeedLimitMaxSeconds {
++				// NextWays ends at a 500 m horizon. Inspect one connected way
++				// beyond that boundary only when this could be a short excursion.
++				following, err := NextWay(nextWay.Way, offline, nextWay.IsForward)
++				if err == nil {
++					followingSpeed, followingValid = effectiveSpeedLimit(following.Way, following.IsForward)
++				}
+diff --git a/speed_limit_filter_test.go b/speed_limit_filter_test.go
+index 6161420..2758c17 100644
+--- a/speed_limit_filter_test.go
++++ b/speed_limit_filter_test.go
+@@ -36,0 +37,5 @@
++	offline.SetMinLat(-1)
++	offline.SetMaxLat(1)
++	offline.SetMinLon(-1)
++	offline.SetMaxLon(1)
++	offline.SetOverlap(1)
+@@ -163,0 +164,13 @@
++func TestShortSpeedLimitAtNextWaysBoundaryUsesFollowingWay(t *testing.T) {
++	ways, offline := speedLimitTestChain(t,
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++		speedLimitTestSpec{length: 25.9, maxSpeed: speedLimitTest80},
++		speedLimitTestSpec{length: 100, maxSpeed: speedLimitTest100},
++	)
++	// Model NextWays' 500 m cutoff: the isolated short way is the only lookahead entry.
++	state := speedLimitTestState(t, ways[0], ways[1])
++	if got := calculateNextSpeedLimit(state, speedLimitTest100, offline); got.Speedlimit != 0 {
++		t.Fatalf("upcoming limit at NextWays boundary = %.4f m/s, want suppressed", got.Speedlimit)
++	}
++}
++

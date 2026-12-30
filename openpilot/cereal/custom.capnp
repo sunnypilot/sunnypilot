@@ -206,6 +206,20 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  routeSpeed @8 :RouteSpeed;
+
+  struct RouteSpeed {
+    active @0 :Bool;
+    vTarget @1 :Float32;
+    aTarget @2 :Float32;
+    progress @3 :Float32;
+    postedLimit @4 :Float32;
+    postedLimitSource @5 :Text;  # "mapbox" when present; never "osm"
+    postedLimitAvailable @6 :Bool;
+    osmLimit @7 :Float32;
+    osmLimitValid @8 :Bool;
+    status @9 :Text;  # cleared, active, unavailable, off route, no GPS fix, ...
+  }
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
@@ -308,6 +322,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccVision @1;
     sccMap @2;
     speedLimitAssist @3;
+    routeSpeed @4;
   }
 
   struct E2eAlerts {

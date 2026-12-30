@@ -6,6 +6,7 @@ METERS_PER_DEGREE = 2 * np.pi * 6371008.8 / 360  # mean Earth radius, as Mapbox 
 # Training renders the map on the route rather than at the measured position:
 # the ego is projected onto the route, the frame is centered there and headed along the route's tangent.
 PROJECTION_WINDOW = (-30.0, 100.0)  # meters around the previous progress to search; a loop cannot capture the ego
+PROJECTION_TIE_DISTANCE_M = 3.0  # prefer earlier progress when route legs overlap within this lateral distance
 HEADING_HALF_WINDOW = 50.0  # meters; the heading is the chord of the route this far behind and ahead
 
 
@@ -49,14 +50,31 @@ class RouteTracker:
     self.distance = cumulative_distance(self.route)
     self.progress = -np.inf  # the first fix may land anywhere on the route
 
-  def project(self, longitude: float, latitude: float) -> float:
+  def project(self, longitude: float, latitude: float, max_lateral_m: float | None = None,
+              search_ahead_m: float | None = None) -> float | None:
     """Advance to the nearest spot on the route within the window ahead of the previous progress."""
-    near = np.flatnonzero((self.distance[1:] >= self.progress + PROJECTION_WINDOW[0]) & (self.distance[:-1] <= self.progress + PROJECTION_WINDOW[1]))
+    ahead_m = PROJECTION_WINDOW[1] if search_ahead_m is None else max(PROJECTION_WINDOW[1], float(search_ahead_m))
+    near = np.flatnonzero((self.distance[1:] >= self.progress + PROJECTION_WINDOW[0]) & (self.distance[:-1] <= self.progress + ahead_m))
     if not len(near):  # only before the first fix, when the progress is still -inf
       near = np.arange(len(self.path) - 1)
     point = local_meters([longitude, latitude], self.route[0])
-    segment, along, _ = nearest_segment(self.path[near], self.path[near + 1], point)
-    segment = near[segment]
+    starts, ends = self.path[near], self.path[near + 1]
+    ab = ends - starts
+    along_values = np.clip(((point - starts) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    if np.isfinite(self.progress):
+      segment_lengths = np.maximum(self.distance[near + 1] - self.distance[near], 1e-12)
+      min_along = np.clip((self.progress + PROJECTION_WINDOW[0] - self.distance[near]) / segment_lengths, 0, 1)
+      max_along = np.clip((self.progress + ahead_m - self.distance[near]) / segment_lengths, 0, 1)
+      along_values = np.clip(along_values, min_along, max_along)
+    lateral_values = np.linalg.norm(starts + along_values[:, None] * ab - point, axis=1)
+    best_lateral = float(lateral_values.min())
+    eligible = np.flatnonzero(lateral_values <= best_lateral + PROJECTION_TIE_DISTANCE_M)
+    # An out-and-back or loop can put multiple route legs on the same pavement.
+    # Choosing the earliest equally close segment avoids irreversible progress jumps.
+    chosen = int(eligible[0])
+    segment, along, lateral = int(near[chosen]), float(along_values[chosen]), float(lateral_values[chosen])
+    if max_lateral_m is not None and lateral > max_lateral_m:
+      return None
     self.progress = max(self.progress, self.distance[segment] + along * (self.distance[segment + 1] - self.distance[segment]))
     return self.progress
 
@@ -68,4 +86,6 @@ class RouteTracker:
     return float(lon), float(lat), float(bearing)
 
   def snap(self, longitude: float, latitude: float) -> tuple[float, float, float]:
-    return self.pose(self.project(longitude, latitude))
+    progress = self.project(longitude, latitude)
+    assert progress is not None
+    return self.pose(progress)

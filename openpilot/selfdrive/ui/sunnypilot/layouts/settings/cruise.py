@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from enum import IntEnum
 
+from openpilot.common.params import UnknownKeyName
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -57,6 +58,51 @@ class CruiseLayout(Widget):
       description=tr("Use map data to estimate the appropriate speed to drive through turns ahead."),
       param="SmartCruiseControlMap")
 
+    self.route_toggle_available = self._param_available("SmartCruiseControlRoute")
+    self.route_factor_available = self._param_available("RouteCurveSpeedFactor")
+    self.route_lookahead_available = self._param_available("RouteCurveLookaheadFactor")
+    self.route_preview_delay_available = self._param_available("RouteCurvePreviewDelay")
+    self.scc_route_toggle = None
+    self.route_curve_factor = None
+    self.route_curve_lookahead = None
+    self.route_curve_preview_delay = None
+    if self.route_toggle_available:
+      self.scc_route_toggle = toggle_item_sp(
+        title=tr("Smart Cruise Control - Route"),
+        description=tr("Use the route preview target: the lower of the route curve target and available route speed-limit projection."),
+        param="SmartCruiseControlRoute")
+    if self.route_factor_available:
+      self.route_curve_factor = option_item_sp(
+        title=tr("Route Curve Speed Modifier"),
+        param="RouteCurveSpeedFactor",
+        min_value=10,
+        max_value=200,
+        value_change_step=5,
+        label_callback=lambda value: f"{value / 100:.2f}×",
+        description=tr("Scales the curve speed target. Lateral acceleration changes with the square of this value; 1.00× is baseline."),
+      )
+    if self.route_lookahead_available:
+      self.route_curve_lookahead = option_item_sp(
+        title=tr("Curve Braking Lookahead"),
+        param="RouteCurveLookaheadFactor",
+        min_value=50,
+        max_value=200,
+        value_change_step=10,
+        label_callback=lambda value: f"{value / 100:.2f}×",
+        description=tr("Scales how early route curves affect the speed target. 1.00× is baseline; higher values start slowing earlier."),
+      )
+    if self.route_preview_delay_available:
+      self.route_curve_preview_delay = option_item_sp(
+        title=tr("Curve Target Lead Time"),
+        param="RouteCurvePreviewDelay",
+        min_value=0,
+        max_value=80,
+        value_change_step=1,
+        label_callback=lambda value: f"{value / 10:.1f} s",
+        description=tr("Advance the curve target by current speed multiplied by this delay. "
+                       + "After the curve minimum, the curve cap releases to the mapd limit."),
+      )
+
     self.custom_acc_toggle = toggle_item_sp(
       title=tr("Custom ACC Speed Increments"),
       description="",
@@ -86,6 +132,10 @@ class CruiseLayout(Widget):
       self.icbm_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
+      *([self.scc_route_toggle] if self.scc_route_toggle is not None else []),
+      *([self.route_curve_factor] if self.route_curve_factor is not None else []),
+      *([self.route_curve_lookahead] if self.route_curve_lookahead is not None else []),
+      *([self.route_curve_preview_delay] if self.route_curve_preview_delay is not None else []),
       self.custom_acc_toggle,
       self.custom_acc_short_increment,
       self.custom_acc_long_increment,
@@ -104,6 +154,14 @@ class CruiseLayout(Widget):
     self._scroller.show_event()
     self.icbm_toggle.show_description(True)
     self.custom_acc_toggle.show_description(True)
+
+  @staticmethod
+  def _param_available(key: str) -> bool:
+    try:
+      ui_state.params.check_key(key)
+      return True
+    except UnknownKeyName:
+      return False
 
   def _set_current_panel(self, panel: PanelType):
     self._current_panel = panel
@@ -140,17 +198,43 @@ class CruiseLayout(Widget):
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())
         self.scc_v_toggle.action_item.set_enabled(True)
         self.scc_m_toggle.action_item.set_enabled(True)
+        if self.scc_route_toggle is not None:
+          self.scc_route_toggle.action_item.set_enabled(True)
+        if self.route_curve_factor is not None:
+          self.route_curve_factor.action_item.set_enabled(True)
+        if self.route_curve_lookahead is not None:
+          self.route_curve_lookahead.action_item.set_enabled(True)
+        if self.route_curve_preview_delay is not None:
+          self.route_curve_preview_delay.action_item.set_enabled(True)
       else:
         ui_state.params.remove("CustomAccIncrementsEnabled")
         ui_state.params.remove("SmartCruiseControlVision")
         ui_state.params.remove("SmartCruiseControlMap")
+        if self.route_toggle_available:
+          ui_state.params.remove("SmartCruiseControlRoute")
         self.custom_acc_toggle.action_item.set_enabled(False)
         self.scc_v_toggle.action_item.set_enabled(False)
         self.scc_m_toggle.action_item.set_enabled(False)
+        if self.scc_route_toggle is not None:
+          self.scc_route_toggle.action_item.set_enabled(False)
+        if self.route_curve_factor is not None:
+          self.route_curve_factor.action_item.set_enabled(False)
+        if self.route_curve_lookahead is not None:
+          self.route_curve_lookahead.action_item.set_enabled(False)
+        if self.route_curve_preview_delay is not None:
+          self.route_curve_preview_delay.action_item.set_enabled(False)
 
     else:
       has_icbm = has_long = False
       self.icbm_toggle.action_item.set_enabled(False)
+      if self.scc_route_toggle is not None:
+        self.scc_route_toggle.action_item.set_enabled(True)
+      if self.route_curve_factor is not None:
+        self.route_curve_factor.action_item.set_enabled(True)
+      if self.route_curve_lookahead is not None:
+        self.route_curve_lookahead.action_item.set_enabled(True)
+      if self.route_curve_preview_delay is not None:
+        self.route_curve_preview_delay.action_item.set_enabled(True)
       self.icbm_toggle.set_description(tr(ONROAD_ONLY_DESCRIPTION))
 
     show_custom_acc_desc = False
@@ -176,6 +260,12 @@ class CruiseLayout(Widget):
         self.custom_acc_toggle.show_description(True)
 
     self._on_custom_acc_toggle(self.custom_acc_toggle.action_item.get_state())
+    if self.route_curve_factor is not None:
+      self.route_curve_factor.set_visible(self.scc_route_toggle is not None and self.scc_route_toggle.action_item.get_state())
+    if self.route_curve_lookahead is not None:
+      self.route_curve_lookahead.set_visible(self.scc_route_toggle is not None and self.scc_route_toggle.action_item.get_state())
+    if self.route_curve_preview_delay is not None:
+      self.route_curve_preview_delay.set_visible(self.scc_route_toggle is not None and self.scc_route_toggle.action_item.get_state())
 
   def _on_custom_acc_toggle(self, state):
     self.custom_acc_short_increment.set_visible(state)

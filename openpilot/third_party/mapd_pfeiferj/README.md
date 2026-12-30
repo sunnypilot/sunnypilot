@@ -19,25 +19,33 @@ recorded A5 lane positions rejected by a prefilter narrower than the road.
 `MapCurvatures` and `MapTargetVelocities` calculations are unchanged; they use
 the corrected current-way match.
 
-The isolated speed-limit patch normalizes a short speed-limit section only when
-it is an isolated excursion between equal, known effective limits, such as
-100 km/h → short 80 km/h → 100 km/h. The known case is OSM way 468909404 on V-21:
+The isolated speed-limit patch normalizes a short speed-limit section when it
+is an excursion between equal, known effective limits, such as
+100 km/h → short 80 km/h → 100 km/h. It also normalizes a short higher-limit
+spike when both known neighbours are lower, even when those neighbours differ,
+such as 70 km/h → short 100 km/h → 50 km/h. The spike is replaced with the
+preceding limit, so the genuine 50 km/h reduction still takes effect at its
+boundary. The known case is OSM way 468909404 on V-21:
 a 2-node, `oneway=yes`, `maxspeed=80` way about 25.9 m long between 100 km/h
 ways. Both the current limit (`MapSpeedLimit`) and the upcoming search
 (`NextMapSpeedLimit`) use the normalized sequence, so crossing it cannot
 produce a brief 100 → 80 → 100 dip. The upcoming search keeps accumulating
 distance across a suppressed section and reports the next genuine change at
 its real boundary.
+When a short candidate is the final way in mapd's 500 m `NextWays` window, the
+filter checks one additional connected way before deciding whether it is
+isolated. This extra lookup is limited to candidates short enough to qualify.
 
 Suppression requires a unique predecessor, a connected directed `NextWays`
 chain, and valid direction-aware speed tags on the section and both neighbours.
 Missing or ambiguous topology or tags leave the limit untouched. The duration
 threshold is 3 seconds, computed from the section length and the matching
-neighbouring posted speed (not the vehicle's live speed). For 100 km/h
-neighbours that is about 83 m; for 50 km/h it is about 42 m. The 25.9 m known
-case is about 0.93 seconds at 100 km/h. A short section whose neighbours differ,
-whose direction or topology is ambiguous, or whose travel time exceeds 3
-seconds remains visible.
+neighbouring posted speed (not the vehicle's live speed). For unequal
+neighbours, duration is measured at the slower limit. For 100 km/h equal
+neighbours, 3 seconds is about 83 m; for 50 km/h it is about 42 m. The 25.9 m
+known case is about 0.93 seconds at 100 km/h. A short lower section between
+different neighbours, or any section whose direction or topology is ambiguous,
+remains visible. A higher-limit spike longer than 3 seconds also remains visible.
 
 `MapCurvatures` and `MapTargetVelocities` are unchanged by the speed-limit
 patch. No OSM data is edited and the SLC lookahead resolver is not modified.

@@ -40,6 +40,7 @@ class NavigationPanel(Widget):
     self._frame_time = 0.0
     self._texture = None
     self._eta_label = UnifiedLabel('', 34, FontWeight.BOLD, rl.WHITE, scroll=True)
+    self._limit_label = UnifiedLabel('', 17, FontWeight.MEDIUM, rl.Color(220, 225, 230, 255), scroll=True)
     self._accent = rl.Color(155, 230, 185, 255)
     self._muted = rl.Color(162, 175, 185, 255)
 
@@ -98,7 +99,7 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(x+64, y+11, rect.width-72, 40), format_distance(max(0, instruction.maneuverDistance)), 34, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
     else:
-      gui_label(rl.Rectangle(x+12, y+18, rect.width-24, 30), 'Waiting for route', 26, rl.WHITE, FontWeight.BOLD,
+      gui_label(rl.Rectangle(x+12, y+18, rect.width-24, 30), 'Route unavailable', 26, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
     map_rect = rl.Rectangle(x+8, y+61, rect.width-16, rect.height-111)
     rl.draw_rectangle_rec(map_rect, rl.BLACK)
@@ -114,7 +115,36 @@ class NavigationPanel(Widget):
       seconds = max(0, instruction.timeRemaining)
       remaining = max(0, instruction.distanceRemaining)
       self._eta_label.set_text(f'{max(1, round(seconds / 60))} min / {format_distance(remaining)}')
+      self._limit_label.set_text(self._limit_text())
+      self._limit_label.render(rl.Rectangle(x+9, y+rect.height-75, rect.width-18, 24))
       self._eta_label.render(rl.Rectangle(x+9, y+rect.height-45, rect.width-18, 40))
+
+  def _limit_text(self) -> str:
+    """Legal posted limits, kept explicitly separate from the resolver's effective target."""
+    conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+    unit = 'km/h' if ui_state.is_metric else 'mph'
+
+    def speed(value: float) -> str:
+      return f'{round(value * conversion)}'
+
+    mapbox = 'Mapbox --'
+    osm = 'OSM --'
+    resolver = 'resolver --'
+    try:
+      if not ui_state.sm.valid['longitudinalPlanSP'] or not ui_state.sm.alive['longitudinalPlanSP']:
+        return f'{mapbox} · {osm} · {resolver} {unit}'
+      plan = ui_state.sm['longitudinalPlanSP']
+      route = plan.routeSpeed
+      if route.postedLimitAvailable and route.postedLimitSource == 'mapbox':
+        mapbox = f'Mapbox {speed(route.postedLimit)}'
+      if route.osmLimitValid:
+        osm = f'OSM {speed(route.osmLimit)}'
+      limit = plan.speedLimit.resolver
+      if limit.speedLimitValid:
+        resolver = f'resolver {speed(limit.speedLimitFinal)}'
+    except (KeyError, TypeError, AttributeError):
+      pass
+    return f'{mapbox} · {osm} · {resolver} {unit}'
 
   def _unload_texture(self):
     if self._texture:
