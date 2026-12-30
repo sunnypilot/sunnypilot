@@ -43,6 +43,7 @@ class Blendful:
     self.model_curvature = 0.0
     self.ref = None
     self.jumped = np.zeros(2)
+    self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
@@ -60,6 +61,7 @@ class Blendful:
       self.going_around = False
       self.ref = None
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
+    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
@@ -93,7 +95,8 @@ class Blendful:
       lane_trust = min(l_prob, r_prob)
     else:
       lane_trust = l_prob + r_prob - l_prob * r_prob
-    if held or (l_prob * r_prob > 0.5 and np.interp(lookahead, X_IDXS, lines[2] - lines[1]) > self.lane_width.x + WIDEN):
+    widening = abs(model_curvature) * v_ego ** 2 < 0.53 and np.interp(lookahead, X_IDXS, lines[2] - lines[1]) > self.lane_width.x + WIDEN
+    if held or (l_prob * r_prob > 0.5 and widening):
       lane_trust = 0.0
     if lone_weight > 0.5 and lane_trust < self.line_trust:
       lane_trust = self.line_trust + (lane_trust - self.line_trust) * DT_MDL / (lone_weight - 0.5 + DT_MDL)
