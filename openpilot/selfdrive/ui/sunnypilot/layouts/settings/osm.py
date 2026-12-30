@@ -59,7 +59,7 @@ class OSMLayout(Widget):
 
   def calculate_size(self):
     total_size = 0
-    directories_to_scan = [MAP_PATH] if MAP_PATH.exists() else []
+    directories_to_scan = [str(MAP_PATH)] if MAP_PATH.exists() else []
     while directories_to_scan:
       try:
         for entry in os.scandir(directories_to_scan.pop()):

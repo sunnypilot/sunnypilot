@@ -73,7 +73,7 @@ class SoftwareLayoutSP(SoftwareLayout):
     ]
 
     def _on_branch_selected(result):
-      if result == DialogResult.CONFIRM and self._branch_dialog is not None:
+      if result == DialogResult.CONFIRM and isinstance(self._branch_dialog, TreeOptionDialog):
         selection = self._branch_dialog.selection_ref
         if selection:
           ui_state.params.put("UpdaterTargetBranch", selection)

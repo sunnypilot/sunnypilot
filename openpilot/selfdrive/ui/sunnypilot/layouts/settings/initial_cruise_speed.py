@@ -33,6 +33,7 @@ class InitialCruiseSpeedControlSP(OptionControlSP):
     return f"{self._options[self.current_value]} " + (tr("km/h") if ui_state.is_metric else tr("mph"))
 
 
-def initial_cruise_speed_item_sp(**kwargs) -> ListItemSP:
+class InitialCruiseSpeedItemSP(ListItemSP):
   """Stock row in the sunnypilot option layout: title on top, control below, like option_item_sp."""
-  return ListItemSP(inline=False, **kwargs)
+  def __init__(self, **kwargs):
+    super().__init__(inline=False, **kwargs)

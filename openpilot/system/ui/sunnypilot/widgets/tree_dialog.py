@@ -77,6 +77,8 @@ class TreeItemWidget(Button):
 
 
 class TreeOptionDialog(MultiOptionDialog):
+  option_buttons: list[TreeItemWidget]
+
   @property
   def on_exit(self):
     return self._callback
@@ -169,8 +171,7 @@ class TreeOptionDialog(MultiOptionDialog):
     self.visible_items = []
 
     # Pinned selected item at the very top (if any)
-    if getattr(self, "selection_node", None) is not None:
-      node = self.selection_node
+    if (node := self.selection_node) is not None:
       display = self.display_func(node)
       self.selection = self.current = display
       favorite_cb = (lambda node_ref=node: self._toggle_favorite(node_ref)) if self.fav_param and node.ref != "Default" else None

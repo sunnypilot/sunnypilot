@@ -127,6 +127,8 @@ class NetworkIcon(Widget):
 
 
 class MiciHomeLayout(Widget):
+  _set_chestnut_visibility: Callable[[], None]
+
   def __init__(self):
     super().__init__()
     self._on_settings_click: Callable | None = None
