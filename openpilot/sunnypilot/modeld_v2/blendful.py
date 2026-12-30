@@ -71,7 +71,7 @@ class Blendful:
     lines = model_output['lane_lines'][0, :, :, 0]
     plan = model_output['plan'][0]
     self._jumps(lines[1:3], v_ego, plan[0, YAW_RATE] if plan.shape[-1] > YAW_RATE else model_curvature * v_ego,
-                np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [JUMP_TAU, 0.0]), lookahead)
+                np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [JUMP_TAU, DT_MDL]), lookahead)
     held = bool(np.any((self.jumped > 0) & (self.jumped < JUMP_ACCEPT)))
     lines = lines.copy()
     lines[1:3] = self.ref
