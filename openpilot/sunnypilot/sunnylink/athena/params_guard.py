@@ -26,4 +26,4 @@ BLOCKED_PARAMS = {
 
 
 def is_local_param(key: str) -> bool:
-  return key.startswith("SunnylinkLocal")
+  return key.startswith("SunnylinkLocal") or key == "MapboxToken"
