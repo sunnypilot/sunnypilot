@@ -97,6 +97,15 @@ def is_stock_model(started, params, CP: car.CarParams) -> bool:
 def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   return bool(os.path.exists(Paths.mapd_root()))
 
+def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
+  if not params.get_bool("BluetoothAllowed"):
+    # once more after Bluetooth is turned off, to release the adapter it keeps attached between uses
+    return params.get_bool("BluetoothEnabled")
+  # bluetooth_manager moves on in this order, writing the next one before it clears the last: read them in the same order
+  return (params.get("SunnylinkLocalConnectPhoneRequest") is not None or
+          (params.get("SunnylinkLocalConnectPhoneWindow") or {}).get("state", "closed") != "closed" or
+          bool(params.get("SunnylinkLocalBleGrants")))
+
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("OnroadUploads"):
     return only_offroad(started, params, CP)
@@ -183,6 +192,8 @@ procs += [
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
+
+  PythonProcess("bluetooth_manager", "openpilot.sunnypilot.system.ble.bluetooth_manager", bluetooth_ready, enabled=not PC),
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):

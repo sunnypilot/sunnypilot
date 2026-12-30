@@ -19,17 +19,21 @@ TESTED_BRANCHES = RELEASE_BRANCHES + ['devel-staging', 'nightly-dev'] + RELEASE_
 CHESTNUT_BRANCHES = {
   "staging": "staging-chestnut",
   "dev": "dev-chestnut",
-  "release-mici": "release-chestnut",
-  "release-tizi": "release-chestnut",
-  "release-mici-staging": "release-chestnut-staging",
-  "release-tizi-staging": "release-chestnut-staging",
+  "release-mici": "staging-chestnut",
+  "release-tizi": "staging-chestnut",
+  "release-mici-staging": "staging-chestnut",
+  "release-tizi-staging": "staging-chestnut",
 }
 
 SP_BRANCH_MIGRATIONS = {
-  ("tici", "staging-c3-new"): "staging-tici",
-  ("tici", "dev-c3-new"): "staging-tici",
-  ("tici", "master"): "master-tici",
-  ("tici", "master-dev-c3-new"): "master-tici",
+  ("tici", "staging-tici"): "staging",
+  ("tici", "staging-c3-new"): "staging",
+  ("tici", "staging-c3"): "staging",
+  ("tici", "dev-c3-new"): "dev",
+  ("tici", "dev-c3"): "dev",
+  ("tici", "master-tici"): "master",
+  ("tici", "master-dev-c3-new"): "master-dev",
+  ("tici", "master-dev-c3"): "master-dev",
   ("tizi", "staging-c3-new"): "staging",
   ("tizi", "dev-c3-new"): "dev",
   ("tizi", "master-dev-c3-new"): "master-dev",
@@ -42,6 +46,7 @@ SP_BRANCH_MIGRATIONS = {
 BUILD_METADATA_FILENAME = "build.json"
 
 training_version: str = "2"
+training_version_sp: str = "1.0"
 terms_version: str = "2"
 terms_version_sp: str = "1.0"
 sunnylink_consent_version: str = "1.0"
@@ -161,9 +166,7 @@ class BuildMetadata:
 
   @property
   def channel_type(self) -> str:
-    if self.channel.endswith("-tici"):
-      return "tici"
-    elif self.development_channel:
+    if self.development_channel:
       return "development"
     elif self.tested_channel:
       return "staging"
