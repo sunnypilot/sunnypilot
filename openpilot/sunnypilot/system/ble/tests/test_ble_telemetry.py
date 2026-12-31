@@ -123,8 +123,8 @@ class TestTelemetry(OpenpilotTestCase):
     snap = tracker.snapshot()
     assert snap is not None and snap["id"] == "b1-2" and snap["distance_m"] == 0
 
-  @parameterized.expand([False, True], names=["invalid"])
-  def test_reconnect_waits_for_device_state(self, invalid: bool, mocker):
+  @parameterized.expand([(False, False), (True, False), (True, True)], names=["invalid", "late_speed"])
+  def test_reconnect_waits_for_device_state(self, invalid: bool, late_speed: bool, mocker):
     tracker = TripTracker(boot_token="b1")
     tracker.update(0.0, started=True, status="engaged", v_ego=10.0, a_ego=0.0, drive=1)
     hub = TelemetryHub()
@@ -136,13 +136,16 @@ class TestTelemetry(OpenpilotTestCase):
     state.deviceState.startedMonoTime = 1
     car = telemetry.messaging.new_message("carState", valid=True)
     car.carState.vEgo = 10.0
-    # A speed received with an invalid deviceState must not be sent on recovery.
-    first = [car.as_reader()]
-    if invalid:
-      first.append(telemetry.messaging.new_message("deviceState", valid=False).as_reader())
-    polls = iter([(1.0, first), (1.1, [state.as_reader()])])
+    # A speed received during an invalid deviceState must not be sent on recovery.
+    first = [telemetry.messaging.new_message("deviceState", valid=False).as_reader()] if invalid else []
+    second = []
+    if late_speed:
+      second.append(car.as_reader())
+    else:
+      first.append(car.as_reader())
+    polls = iter([(1.0, first), (1.1, second), (1.2, [state.as_reader()])])
     mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(*next(polls)))
-    mocker.patch.object(worker._stop, "is_set", side_effect=[False, False, True])
+    mocker.patch.object(worker._stop, "is_set", side_effect=[False, False, False, True])
     sent: list[tuple[str, bytes]] = []
     mocker.patch.object(worker._stop, "wait", side_effect=lambda _: sent.extend(hub.drain(1.0)))
     worker._run()
@@ -152,6 +155,46 @@ class TestTelemetry(OpenpilotTestCase):
     self.assertEqual([(trip["id"], trip["state"], trip["takeovers"]) for trip in trips], [("b1-1", "active", 0)])
     assert trips[0]["distance_m"] == 0
     self.assertEqual([msg["d"]["v_ego"] for msg in messages if msg["t"] == "driving"], [] if invalid else [10.0])
+
+  @parameterized.expand([False, True], names=["late_events"])
+  def test_first_override_sample_is_not_a_transition(self, late_events: bool, mocker):
+    device = telemetry.messaging.new_message("deviceState", valid=True)
+    device.deviceState.started = True
+    ss = telemetry.messaging.new_message("selfdriveState", valid=True)
+    ss.selfdriveState.enabled = True
+    ss.selfdriveState.state = "overriding" if late_events else "enabled"
+
+    def mads(paused: bool):
+      msg = telemetry.messaging.new_message("selfdriveStateSP", valid=True)
+      msg.selfdriveStateSP.mads.available = True
+      msg.selfdriveStateSP.mads.enabled = True
+      msg.selfdriveStateSP.mads.state = "paused" if paused else "enabled"
+      return msg.as_reader()
+
+    def events(override: bool):
+      msg = telemetry.messaging.new_message("onroadEvents", 1, valid=True)
+      msg.onroadEvents[0].overrideLongitudinal = override
+      return msg.as_reader()
+
+    first = [device.as_reader(), ss.as_reader()]
+    if late_events:
+      first.append(mads(False))
+    sample = events if late_events else mads
+    polls = iter([first, [sample(True)], [sample(False)], [sample(True)]])
+    hub = TelemetryHub()
+    worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub)
+    mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(sm.frame * 0.1, next(polls)))
+    mocker.patch.object(worker._stop, "is_set", side_effect=[False] * 4 + [True])
+    counts: list[int] = []
+
+    def record(_: float) -> None:
+      trip = hub._latest["trip"]
+      assert trip is not None
+      counts.append(trip["overrides"])
+
+    mocker.patch.object(worker._stop, "wait", side_effect=record)
+    worker._run()
+    self.assertEqual(counts, [0, 0, 0, 1])
 
   def test_driving_data_ends_with_the_drive(self, mocker):
     sm = mocker.patch.object(telemetry.messaging, "SubMaster").return_value

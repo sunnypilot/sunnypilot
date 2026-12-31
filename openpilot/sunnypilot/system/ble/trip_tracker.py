@@ -80,6 +80,7 @@ class TripTracker:
     lng: float | None = None,
     bearing_deg: float | None = None,
     drive: int = 0,
+    count_transition: bool = True,
   ) -> bool:
     """Advance trip state. Returns True if a significant state/event transition occurred."""
     if status not in ALL_STATUSES:
@@ -125,9 +126,9 @@ class TripTracker:
 
     if status != self._last_status:
       transitioned = True
-      if status == "override" and self._last_status in ENGAGED_STATUSES:
+      if count_transition and status == "override" and self._last_status in ENGAGED_STATUSES:
         trip.overrides += 1
-      elif status == "disengaged" and self._last_status in ENGAGED_STATUSES:
+      elif count_transition and status == "disengaged" and self._last_status in ENGAGED_STATUSES:
         trip.takeovers += 1
       self._last_status = status
 
