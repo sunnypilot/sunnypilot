@@ -368,8 +368,10 @@ function op_check_agnos_update() {
   fi
 
   echo -e "${BOLD}AGNOS update available:${NC} $current_version → $target_version"
+  local manifest="agnos.json"
+  grep -q "comma tici" /sys/firmware/devicetree/base/model && manifest="agnos_tici.json"
   op_run_command "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.py" --swap \
-    "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.json"
+    "$OPENPILOT_ROOT/openpilot/common/hardware/comma/$manifest"
 
   if read -r -p "Reboot now to apply the update? [y/N] " choice && [[ "$choice" =~ ^[Yy]$ ]]; then
     op_run_command sudo reboot
