@@ -212,13 +212,14 @@ class ToyotaSettings(BrandSettings):
           self.enhanced_bsm.show_description(True)
 
       tss2 = bool(ui_state.CP.flags & ToyotaFlags.TSS2)
-      if longitudinal and not enforce_stock and tss2:
+      smooth_available = longitudinal and not enforce_stock and tss2
+      self._sync_state(self.tss2_smooth, "ToyotaTSS2Smooth", smooth_available)
+      if smooth_available:
         self.tss2_smooth.action_item.set_enabled(not ui_state.engaged)
         new_desc = tr(DESCRIPTIONS["tss2_smooth"])
         show_desc = False
       else:
         self.tss2_smooth.action_item.set_enabled(False)
-        self.tss2_smooth.action_item.set_state(False)
         unavailable = SNG_HACK_UNAVAILABLE if tss2 else PLATFORM_UNAVAILABLE
         new_desc = "<b>" + tr(unavailable) + "</b>\n\n" + tr(DESCRIPTIONS["tss2_smooth"])
         show_desc = True
