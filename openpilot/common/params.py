@@ -171,6 +171,8 @@ class Params:
 
   def put(self, key, dat, block=False, *, check: bool = False) -> None:
     """Write a parameter. Use block=True and check=True to raise OSError if the write fails."""
+    if check and not block:
+      raise ValueError("check=True requires block=True")
     k = self.check_key(key)
     value = self._put_cast(k, dat)
     result = params_put(self.p, k, value, len(value), block)

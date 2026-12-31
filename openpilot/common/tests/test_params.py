@@ -15,6 +15,11 @@ class TestParams(OpenpilotTestCase):
     self.params.put("DongleId", "cb38263377b873ee", block=True)
     assert self.params.get("DongleId") == "cb38263377b873ee"
 
+  def test_checked_write_requires_blocking(self):
+    with self.assertRaises(ValueError):
+      self.params.put("DongleId", "test", check=True)
+    assert self.params.get("DongleId") is None
+
   def test_params_non_ascii(self):
     st = b"\xe1\x90\xff"
     self.params.put("CarParams", st, block=True)
