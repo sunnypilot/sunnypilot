@@ -11,7 +11,7 @@ import time
 import json
 import raylib_nb as rl
 
-from openpilot.cereal import messaging
+from openpilot.cereal import custom, messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.sunnylink.api import UNREGISTERED_SUNNYLINK_DONGLE_ID, SunnylinkApi
@@ -87,6 +87,33 @@ def _parse_users(users: str) -> list[User]:
   except Exception as e:
     cloudlog.exception(f"Error parsing users: {e}")
     return []
+
+
+class BackupRequest:
+  """Submit a command off the UI thread and ignore results from previous requests."""
+
+  def __init__(self, params: Params, *, restore: bool):
+    self.restore = restore
+    self.requested_at = time.monotonic_ns()
+    self.write_failed = threading.Event()
+    threading.Thread(target=self._send, args=(params,), daemon=True).start()
+
+  def _send(self, params: Params) -> None:
+    try:
+      if self.restore:
+        params.put("BackupManager_RestoreVersion", "latest", block=True, check=True)
+      else:
+        params.put("BackupManager_CreateBackup", True, block=True, check=True)
+    except OSError:
+      self.write_failed.set()
+
+  def status(self, state: custom.BackupManagerSP) -> custom.BackupManagerSP.Status:
+    if self.write_failed.is_set():
+      return custom.BackupManagerSP.Status.failed
+    started = state.restoreStartedMonoTime if self.restore else state.backupStartedMonoTime
+    if started < self.requested_at:
+      return custom.BackupManagerSP.Status.idle
+    return state.restoreStatus if self.restore else state.backupStatus
 
 
 class SunnylinkState:

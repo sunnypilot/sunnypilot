@@ -417,6 +417,8 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
   lastError @4 :Text;
   currentBackup @5 :BackupInfo;
   backupHistory @6 :List(BackupInfo);
+  backupStartedMonoTime @7 :UInt64;
+  restoreStartedMonoTime @8 :UInt64;
 
   enum Status {
     idle @0;

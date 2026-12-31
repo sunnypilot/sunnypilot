@@ -63,3 +63,36 @@ class TestBackupRestore(OpenpilotTestCase):
       assert asyncio.run(self.backup.create_backup())
     assert self.backup.backup_status == custom.BackupManagerSP.Status.completed
     assert not self.backup.last_error
+
+  def test_failed_restore_stays_failed_between_commands(self):
+    self.backup.params.put("BackupManager_RestoreVersion", "latest", block=True)
+    with (mock.patch.object(manager, "decrypt_compressed_data", return_value="{}"),
+          mock.patch.object(manager.Ratekeeper, "keep_time", side_effect=[None, asyncio.CancelledError]),
+          self.assertRaises(asyncio.CancelledError)):
+      asyncio.run(self.backup.main_thread())
+
+    assert self.backup.restore_status == custom.BackupManagerSP.Status.failed
+    assert self.backup.progress < 100
+    assert self.backup.last_error
+
+  def test_retry_queued_on_failure_is_not_removed(self):
+    key = "BackupManager_RestoreVersion"
+    self.backup.params.put(key, "latest", block=True)
+
+    retried = False
+
+    def retry_on_failure(service, msg):
+      nonlocal retried
+      if not retried and msg.backupManagerSP.restoreStatus == custom.BackupManagerSP.Status.failed:
+        retried = True
+        self.backup.params.put(key, "latest", block=True)
+
+    config = json.dumps({"Brightness": base64.b64encode(b"50").decode()})
+    with (mock.patch.object(manager, "decrypt_compressed_data", side_effect=["{}", config]),
+          mock.patch.object(self.backup.pm, "send", side_effect=retry_on_failure),
+          mock.patch.object(manager.Ratekeeper, "keep_time", side_effect=[None, asyncio.CancelledError]),
+          self.assertRaises(asyncio.CancelledError)):
+      asyncio.run(self.backup.main_thread())
+
+    assert self.backup.params.get("Brightness") == 50
+    assert self.backup.params.get(key) is None

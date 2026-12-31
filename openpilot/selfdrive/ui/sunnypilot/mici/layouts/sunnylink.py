@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import SunnylinkC
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.sunnylink_pairing_dialog import SunnylinkPairingDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.sunnylink.api import UNREGISTERED_SUNNYLINK_DONGLE_ID
+from openpilot.sunnypilot.sunnylink.sunnylink_state import BackupRequest
 from openpilot.system.ui.lib.application import gui_app, MousePos, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
@@ -55,8 +56,7 @@ class SunnylinkInfo(Widget):
 class SunnylinkLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
-    self._restore_in_progress = False
-    self._backup_in_progress = False
+    self._request: BackupRequest | None = None
     self._sunnylink_enabled = ui_state.params.get("SunnylinkEnabled")
 
     self._sunnylink_info = SunnylinkInfo()
@@ -154,70 +154,15 @@ class SunnylinkLayoutMici(NavScroller):
     gui_app.push_widget(dlg)
 
   def _backup_handler(self):
-    self._backup_in_progress = True
     self._backup_btn.set_enabled(False)
-    ui_state.params.put_bool("BackupManager_CreateBackup", True)
+    self._request = BackupRequest(ui_state.params, restore=False)
 
   def _restore_handler(self):
-    self._restore_in_progress = True
     self._restore_btn.set_enabled(False)
-    ui_state.params.put("BackupManager_RestoreVersion", "latest")
+    self._request = BackupRequest(ui_state.params, restore=True)
 
   def handle_backup_restore_progress(self):
-    sunnylink_backup_manager = ui_state.sm["backupManagerSP"]
-
-    backup_status = sunnylink_backup_manager.backupStatus
-    restore_status = sunnylink_backup_manager.restoreStatus
-    backup_progress = sunnylink_backup_manager.backupProgress
-    restore_progress = sunnylink_backup_manager.restoreProgress
-
-    if self._backup_in_progress:
-      self._restore_btn.set_enabled(False)
-      self._backup_btn.set_enabled(False)
-
-      if backup_status == custom.BackupManagerSP.Status.inProgress:
-        self._backup_in_progress = True
-        self._backup_btn.set_text(tr("backing up"))
-        text = tr(f"{backup_progress}%")
-        self._backup_btn.set_value(text)
-
-      elif backup_status == custom.BackupManagerSP.Status.failed:
-        self._backup_in_progress = False
-        self._backup_btn.set_enabled(not ui_state.is_onroad())
-        self._backup_btn.set_text(tr("backup"))
-        self._backup_btn.set_value(tr("failed"))
-
-      elif (backup_status == custom.BackupManagerSP.Status.completed or
-            (backup_status == custom.BackupManagerSP.Status.idle and backup_progress == 100.0)):
-        self._backup_in_progress = False
-        gui_app.push_widget(BigDialog(title=tr("settings backed up"), description=""))
-        self._backup_btn.set_enabled(not ui_state.is_onroad())
-
-    elif self._restore_in_progress:
-      self._restore_btn.set_enabled(False)
-      self._backup_btn.set_enabled(False)
-
-      if restore_status == custom.BackupManagerSP.Status.inProgress:
-        self._restore_in_progress = True
-        self._restore_btn.set_text(tr("restoring"))
-        text = tr(f"{restore_progress}%")
-        self._restore_btn.set_value(text)
-
-      elif restore_status == custom.BackupManagerSP.Status.failed:
-        self._restore_in_progress = False
-        self._restore_btn.set_enabled(not ui_state.is_onroad())
-        self._restore_btn.set_text(tr("restore"))
-        self._restore_btn.set_value(tr("failed"))
-        gui_app.push_widget(BigDialog(title=tr("unable to restore"), description="try again later."))
-
-      elif (restore_status == custom.BackupManagerSP.Status.completed or
-            (restore_status == custom.BackupManagerSP.Status.idle and restore_progress == 100.0)):
-        self._restore_in_progress = False
-        gui_app.push_widget(BigConfirmationDialog(
-          title="slide to restart", icon=gui_app.texture("icons_mici/settings/device/reboot.png", 64, 64),
-          confirm_callback=lambda: gui_app.request_close()))
-
-    else:
+    if self._request is None:
       can_enable = self._sunnylink_enabled and not ui_state.is_onroad()
       self._backup_btn.set_enabled(can_enable)
       self._backup_btn.set_text(tr("backup settings"))
@@ -225,6 +170,47 @@ class SunnylinkLayoutMici(NavScroller):
       self._restore_btn.set_enabled(can_enable)
       self._restore_btn.set_text(tr("restore settings"))
       self._restore_btn.set_value("")
+      return
+
+    self._restore_btn.set_enabled(False)
+    self._backup_btn.set_enabled(False)
+    state = ui_state.sm["backupManagerSP"]
+    request = self._request
+    status = request.status(state)
+    if status in (custom.BackupManagerSP.Status.completed, custom.BackupManagerSP.Status.failed):
+      self._request = None
+
+    if not request.restore:
+      if status == custom.BackupManagerSP.Status.inProgress:
+        self._backup_btn.set_text(tr("backing up"))
+        text = tr(f"{state.backupProgress}%")
+        self._backup_btn.set_value(text)
+
+      elif status == custom.BackupManagerSP.Status.failed:
+        self._backup_btn.set_enabled(not ui_state.is_onroad())
+        self._backup_btn.set_text(tr("backup"))
+        self._backup_btn.set_value(tr("failed"))
+
+      elif status == custom.BackupManagerSP.Status.completed:
+        gui_app.push_widget(BigDialog(title=tr("settings backed up"), description=""))
+        self._backup_btn.set_enabled(not ui_state.is_onroad())
+
+    else:
+      if status == custom.BackupManagerSP.Status.inProgress:
+        self._restore_btn.set_text(tr("restoring"))
+        text = tr(f"{state.restoreProgress}%")
+        self._restore_btn.set_value(text)
+
+      elif status == custom.BackupManagerSP.Status.failed:
+        self._restore_btn.set_enabled(not ui_state.is_onroad())
+        self._restore_btn.set_text(tr("restore"))
+        self._restore_btn.set_value(tr("failed"))
+        gui_app.push_widget(BigDialog(title=tr("unable to restore"), description="try again later."))
+
+      elif status == custom.BackupManagerSP.Status.completed:
+        gui_app.push_widget(BigConfirmationDialog(
+          title="slide to restart", icon=gui_app.texture("icons_mici/settings/device/reboot.png", 64, 64),
+          confirm_callback=lambda: gui_app.request_close()))
 
 
 class SunnylinkPairBigButton(BigButton):

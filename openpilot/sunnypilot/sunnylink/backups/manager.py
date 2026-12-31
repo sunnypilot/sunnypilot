@@ -38,7 +38,9 @@ class BackupManagerSP:
     self.api = SunnylinkApi(self.device_id)
     self.pm = messaging.PubMaster(["backupManagerSP"])
 
-    # Status tracking
+    # Keep each result until the next request of the same type.
+    self.backup_started = 0
+    self.restore_started = 0
     self.backup_status = custom.BackupManagerSP.Status.idle
     self.restore_status = custom.BackupManagerSP.Status.idle
 
@@ -54,6 +56,8 @@ class BackupManagerSP:
     msg = messaging.new_message('backupManagerSP', valid=True)
     backup_state = msg.backupManagerSP
 
+    backup_state.backupStartedMonoTime = self.backup_started
+    backup_state.restoreStartedMonoTime = self.restore_started
     backup_state.backupStatus = self.backup_status
     backup_state.restoreStatus = self.restore_status
     # Both progress fields use the unified progress value
@@ -89,6 +93,7 @@ class BackupManagerSP:
     """Creates and uploads a new backup to sunnylink."""
     try:
       self.last_error = ""
+      self.backup_started = time.monotonic_ns()
       self.backup_status = custom.BackupManagerSP.Status.inProgress
       self._update_progress(0.0, OperationType.BACKUP)
 
@@ -129,13 +134,12 @@ class BackupManagerSP:
 
       if result:
         self.backup_status = custom.BackupManagerSP.Status.completed
-        self._update_progress(100.0, OperationType.BACKUP)
+        self.progress = 100.0
         cloudlog.info("Backup successfully created and uploaded")
       else:
         self.backup_status = custom.BackupManagerSP.Status.failed
         self.last_error = "Failed to upload backup"
         cloudlog.error(result)
-        self._report_status()
 
       return bool(self.backup_status == custom.BackupManagerSP.Status.completed)
 
@@ -143,15 +147,21 @@ class BackupManagerSP:
       cloudlog.exception(f"Error creating backup: {str(e)}")
       self.backup_status = custom.BackupManagerSP.Status.failed
       self.last_error = str(e)
-      self._report_status()
       return False
+    finally:
+      self.params.remove("BackupManager_CreateBackup")
+      self._report_status()
 
-  async def restore_backup(self, version: int | None = None) -> bool:
+  async def restore_backup(self, version: int | str | None = None) -> bool:
     """Restores a backup from sunnylink."""
     try:
       self.last_error = ""
+      self.restore_started = time.monotonic_ns()
       self.restore_status = custom.BackupManagerSP.Status.inProgress
       self._update_progress(0.0, OperationType.RESTORE)
+
+      if isinstance(version, str):
+        version = int(version) if version.isdigit() else None
 
       # Get backup data from API for the specified version
       endpoint = f"backup/{self.device_id}" + f"/{version or ''}" + "?api-version=1"
@@ -181,15 +191,17 @@ class BackupManagerSP:
       self._apply_config(config_data)
 
       self.restore_status = custom.BackupManagerSP.Status.completed
-      self._update_progress(100.0, OperationType.RESTORE)
+      self.progress = 100.0
       return True
 
     except Exception as e:
       cloudlog.exception(f"Error restoring backup: {str(e)}")
       self.restore_status = custom.BackupManagerSP.Status.failed
       self.last_error = str(e)
-      self._report_status()
       return False
+    finally:
+      self.params.remove("BackupManager_RestoreVersion")
+      self._report_status()
 
   def _apply_config(self, config_data: dict[str, str]) -> None:
     """Applies configuration data from a backup, but only for parameters marked as backupable."""
@@ -244,33 +256,16 @@ class BackupManagerSP:
   async def main_thread(self) -> None:
     """Main thread for backup management."""
     rk = Ratekeeper(1, print_delay_threshold=None)
-    reset_progress = False
 
     while True:
       try:
-        if reset_progress:
-          self.progress = 100.0
-          self.operation = None
-          self.restore_status = custom.BackupManagerSP.Status.idle
-          self.backup_status = custom.BackupManagerSP.Status.idle
-
-        # Check for backup command
+        # Each operation clears its command before publishing the result so a retry is not lost.
         if self.params.get_bool("BackupManager_CreateBackup"):
-          try:
-            if await self.create_backup():
-              reset_progress = True
-          finally:
-            self.params.remove("BackupManager_CreateBackup")
+          await self.create_backup()
 
-        # Check for restore command
         restore_version = self.params.get("BackupManager_RestoreVersion")
         if restore_version:
-          try:
-            version = int(restore_version) if restore_version.isdigit() else None
-            await self.restore_backup(version)
-            reset_progress = True
-          finally:
-            self.params.remove("BackupManager_RestoreVersion")
+          await self.restore_backup(restore_version)
 
         self._report_status()
         rk.keep_time()
