@@ -169,11 +169,13 @@ class Params:
   def _put_cast(self, key, dat):
     return ensure_bytes(self.python2cpp(type(dat), self.get_type(key), dat, key))
 
-  def put(self, key, dat, block=False):
-    """Write a parameter. block=True waits until it is persisted to disk."""
+  def put(self, key, dat, block=False, *, check: bool = False) -> None:
+    """Write a parameter. Use block=True and check=True to raise OSError if the write fails."""
     k = self.check_key(key)
     value = self._put_cast(k, dat)
-    params_put(self.p, k, value, len(value), block)
+    result = params_put(self.p, k, value, len(value), block)
+    if check and result < 0:
+      raise OSError(f"Failed to write parameter {key}")
 
   def put_bool(self, key, val, block=False):
     params_put_bool(self.p, self.check_key(key), val, block)

@@ -40,6 +40,12 @@ class TestBackupRestore(OpenpilotTestCase):
     assert self.backup.params.get("Brightness") == 30
     assert self.backup.params.get_bool("IsMetric")
 
+  def test_write_failure(self):
+    with mock.patch("openpilot.common.params.params_put", return_value=-1):
+      assert not self._restore({"Brightness": "50"})
+    assert self.backup.restore_status == custom.BackupManagerSP.Status.failed
+    assert self.backup.params.get("Brightness") == 30
+
   def test_retry_after_failure(self):
     with mock.patch.object(manager, "decrypt_compressed_data", return_value=None):
       assert not asyncio.run(self.backup.restore_backup())
@@ -47,4 +53,13 @@ class TestBackupRestore(OpenpilotTestCase):
     assert self._restore({"Brightness": "50"})
     assert self.backup.params.get("Brightness") == 50
     assert self.backup.restore_status == custom.BackupManagerSP.Status.completed
+    assert not self.backup.last_error
+
+  def test_backup_after_failed_restore(self):
+    assert not self._restore({})
+    assert self.backup.last_error
+    self.backup.device_id = "test"
+    with mock.patch.object(manager, "encrypt_compressed_data", return_value="backup"):
+      assert asyncio.run(self.backup.create_backup())
+    assert self.backup.backup_status == custom.BackupManagerSP.Status.completed
     assert not self.backup.last_error

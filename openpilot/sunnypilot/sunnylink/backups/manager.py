@@ -88,6 +88,7 @@ class BackupManagerSP:
   async def create_backup(self) -> bool:
     """Creates and uploads a new backup to sunnylink."""
     try:
+      self.last_error = ""
       self.backup_status = custom.BackupManagerSP.Status.inProgress
       self._update_progress(0.0, OperationType.BACKUP)
 
