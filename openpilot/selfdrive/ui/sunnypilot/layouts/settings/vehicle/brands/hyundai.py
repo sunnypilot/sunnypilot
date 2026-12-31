@@ -31,7 +31,7 @@ class HyundaiSettings(BrandSettings):
     bundle = ui_state.params.get("CarPlatformBundle")
     if bundle:
       platform = bundle.get("platform")
-      self.alpha_long_available = CAR[platform] not in set().union(*UNSUPPORTED_LONGITUDINAL_CAR.values())
+      self.alpha_long_available = platform in CAR and CAR[platform] not in set().union(*UNSUPPORTED_LONGITUDINAL_CAR.values())
     elif ui_state.CP is not None:
       self.alpha_long_available = ui_state.CP.alphaLongitudinalAvailable
 
