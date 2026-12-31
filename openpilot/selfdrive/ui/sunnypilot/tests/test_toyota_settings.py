@@ -16,15 +16,19 @@ from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP
 
 
 class TestToyotaSettings(OpenpilotTestCase):
-  @parameterized.expand([True, False], names=["saved"])
-  def test_tss2_smooth_restores_saved_state_when_available(self, saved: bool, mocker):
+  @staticmethod
+  def _settings(saved: bool, mocker) -> tuple[Params, car.CarParams, toyota.ToyotaSettings]:
     params = Params()
     params.put_bool("ToyotaTSS2Smooth", saved, block=True)
     cp = car.CarParams.new_message(brand="toyota", flags=int(ToyotaFlags.TSS2))
     mocker.patch.object(toyota, "ui_state", SimpleNamespace(params=params, CP=cp, engaged=False))
     mocker.patch.object(toyota.gui_app, "font")
     mocker.patch.object(ListItemSP, "show_description")
-    settings = toyota.ToyotaSettings()
+    return params, cp, toyota.ToyotaSettings()
+
+  @parameterized.expand([True, False], names=["saved"])
+  def test_tss2_smooth_restores_saved_state_when_available(self, saved: bool, mocker):
+    params, cp, settings = self._settings(saved, mocker)
     toggle = settings.tss2_smooth.action_item
 
     for available in (True, False, True):
@@ -33,3 +37,22 @@ class TestToyotaSettings(OpenpilotTestCase):
       assert toggle.enabled == available
       self.assertEqual(toggle.get_state(), available and saved, f"{available=}, {saved=}")
       assert params.get_bool("ToyotaTSS2Smooth") == saved
+
+  def test_tss2_smooth_write_finishes_after_support_returns(self, mocker):
+    params, cp, settings = self._settings(True, mocker)
+    toggle = settings.tss2_smooth.action_item
+    cp.openpilotLongitudinalControl = True
+    settings.update_settings()
+    assert toggle.get_state()
+
+    # The factory control toggle clears Smooth before its nonblocking write finishes.
+    settings.enforce_stock_longitudinal.action_item.set_state(True)
+    settings.update_settings()
+    assert not toggle.get_state()
+    settings.enforce_stock_longitudinal.action_item.set_state(False)
+    settings.update_settings()
+
+    params.put_bool("ToyotaTSS2Smooth", False, block=True)
+    settings.update_settings()
+    assert toggle.enabled
+    assert not toggle.get_state()
