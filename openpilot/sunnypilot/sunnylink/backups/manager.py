@@ -148,6 +148,7 @@ class BackupManagerSP:
   async def restore_backup(self, version: int | None = None) -> bool:
     """Restores a backup from sunnylink."""
     try:
+      self.last_error = ""
       self.restore_status = custom.BackupManagerSP.Status.inProgress
       self._update_progress(0.0, OperationType.RESTORE)
 
@@ -209,6 +210,9 @@ class BackupManagerSP:
       else:
         skipped_count += 1
         cloudlog.info(f"Skipped restoring param {param}: not marked for backup in current version")
+
+    if restored_count == 0:
+      raise ValueError("No settings could be restored")
 
     cloudlog.info(f"Restore complete: {restored_count} params restored, {skipped_count} params skipped")
 
