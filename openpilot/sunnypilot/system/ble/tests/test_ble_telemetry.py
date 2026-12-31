@@ -122,6 +122,26 @@ class TestTelemetry(OpenpilotTestCase):
     snap = tracker.snapshot()
     assert snap is not None and snap["id"] == "b1-2" and snap["distance_m"] == 0
 
+  def test_reconnect_waits_for_device_state(self, mocker):
+    tracker = TripTracker(boot_token="b1")
+    tracker.update(0.0, started=True, status="disengaged", v_ego=10.0, a_ego=0.0, drive=1)
+    hub = TelemetryHub()
+    hub.subscribe("phone", {"trip": {}})
+    worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub, tracker)
+    # A new subscriber starts a fresh SubMaster. The first poll has no deviceState yet.
+    state = telemetry.messaging.new_message("deviceState", valid=True)
+    state.deviceState.started = True
+    state.deviceState.startedMonoTime = 1
+    polls = iter([[], [state.as_reader()]])
+    mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(1.0, next(polls)))
+    mocker.patch.object(worker._stop, "is_set", side_effect=[False, False, True])
+    sent: list[tuple[str, bytes]] = []
+    mocker.patch.object(worker._stop, "wait", side_effect=lambda _: sent.extend(hub.drain(1.0)))
+    worker._run()
+
+    trips = [json.loads(payload)["d"] for _, payload in sent]
+    self.assertEqual([(trip["id"], trip["state"]) for trip in trips], [("b1-1", "active")])
+
   def test_driving_data_ends_with_the_drive(self, mocker):
     sm = mocker.patch.object(telemetry.messaging, "SubMaster").return_value
     states = {name: mocker.MagicMock() for name in ("deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents")}

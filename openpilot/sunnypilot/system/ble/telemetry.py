@@ -173,6 +173,10 @@ class CerealTelemetryWorker:
     while not self._stop.is_set():
       try:
         sm.update(0)
+        # A reconnect creates a new SubMaster, but the trip may still be active.
+        if not sm.seen["deviceState"]:
+          self._stop.wait(WORKER_PERIOD)
+          continue
         now = time.monotonic()
         started = bool(sm["deviceState"].started) if sm.valid["deviceState"] else False
         cs = sm["carState"] if sm.valid["carState"] else None
