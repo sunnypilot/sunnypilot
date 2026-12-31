@@ -12,7 +12,7 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 
 LANE_WIDTH_DEFAULT = 3.6  # m
 LANE_WIDTH_CLIP = (2.4, 4.5)  # m
-LOOKAHEAD_TIME = 1.2  # s
+LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
 MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
