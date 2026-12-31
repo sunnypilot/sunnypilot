@@ -166,33 +166,46 @@ class CerealTelemetryWorker:
       self._thread.join(timeout=1.5)
       self._thread = None
 
+  def _pause(self) -> None:
+    self._tracker.pause()
+    for topic in AVAILABLE_TOPICS:
+      self._hub.update_topic(topic, None)
+
   def _run(self) -> None:
     sm = messaging.SubMaster([
       "deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents", "gpsLocationExternal", "gpsLocation",
     ])
+    last_invalid_frame = -1
+
+    def fresh(service: str) -> bool:
+      return sm.valid[service] and sm.recv_frame[service] > last_invalid_frame
+
     while not self._stop.is_set():
       try:
         sm.update(0)
         # A reconnect creates a new SubMaster, but the trip may still be active.
-        if not sm.seen["deviceState"]:
+        if not sm.valid["deviceState"]:
+          if sm.updated["deviceState"]:
+            last_invalid_frame = sm.frame
+          self._pause()
           self._stop.wait(WORKER_PERIOD)
           continue
         now = time.monotonic()
-        started = bool(sm["deviceState"].started) if sm.valid["deviceState"] else False
-        cs = sm["carState"] if sm.valid["carState"] else None
+        started = bool(sm["deviceState"].started)
+        cs = sm["carState"] if fresh("carState") else None
         v_ego = float(cs.vEgo) if cs is not None else 0.0
         a_ego = float(cs.aEgo) if cs is not None else 0.0
 
         lat, lng, bearing_deg = None, None, None
         for gps_svc in ("gpsLocationExternal", "gpsLocation"):
-          if sm.valid[gps_svc]:
+          if fresh(gps_svc):
             gps = sm[gps_svc]
             if gps.hasFix:
               lat, lng = float(gps.latitude), float(gps.longitude)
               bearing_deg = float(gps.bearingDeg)
               break
 
-        status = engagement_status(sm["selfdriveState"], sm["selfdriveStateSP"], sm["onroadEvents"]) if sm.valid["selfdriveState"] else "disengaged"
+        status = engagement_status(sm["selfdriveState"], sm["selfdriveStateSP"], sm["onroadEvents"]) if fresh("selfdriveState") else "disengaged"
 
         transitioned = self._tracker.update(
           now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng, bearing_deg=bearing_deg,
@@ -215,6 +228,4 @@ class CerealTelemetryWorker:
       except Exception:
         cloudlog.exception("ble telemetry: worker step failed")
       self._stop.wait(WORKER_PERIOD)
-    # the next subscriber waits for fresh data
-    for topic in AVAILABLE_TOPICS:
-      self._hub.update_topic(topic, None)
+    self._pause()

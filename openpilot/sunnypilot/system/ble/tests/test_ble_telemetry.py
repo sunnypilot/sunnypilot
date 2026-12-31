@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 
 from openpilot.cereal import custom, log
+from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
 from openpilot.sunnypilot.system.ble import telemetry
@@ -122,31 +123,42 @@ class TestTelemetry(OpenpilotTestCase):
     snap = tracker.snapshot()
     assert snap is not None and snap["id"] == "b1-2" and snap["distance_m"] == 0
 
-  def test_reconnect_waits_for_device_state(self, mocker):
+  @parameterized.expand([False, True], names=["invalid"])
+  def test_reconnect_waits_for_device_state(self, invalid: bool, mocker):
     tracker = TripTracker(boot_token="b1")
-    tracker.update(0.0, started=True, status="disengaged", v_ego=10.0, a_ego=0.0, drive=1)
+    tracker.update(0.0, started=True, status="engaged", v_ego=10.0, a_ego=0.0, drive=1)
     hub = TelemetryHub()
-    hub.subscribe("phone", {"trip": {}})
+    hub.subscribe("phone", {"trip": {}, "driving": {}})
     worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub, tracker)
-    # A new subscriber starts a fresh SubMaster. The first poll has no deviceState yet.
+    # A new SubMaster can receive deviceState before selfdriveState.
     state = telemetry.messaging.new_message("deviceState", valid=True)
     state.deviceState.started = True
     state.deviceState.startedMonoTime = 1
-    polls = iter([[], [state.as_reader()]])
-    mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(1.0, next(polls)))
+    car = telemetry.messaging.new_message("carState", valid=True)
+    car.carState.vEgo = 10.0
+    # A speed received with an invalid deviceState must not be sent on recovery.
+    first = [car.as_reader()]
+    if invalid:
+      first.append(telemetry.messaging.new_message("deviceState", valid=False).as_reader())
+    polls = iter([(1.0, first), (1.1, [state.as_reader()])])
+    mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(*next(polls)))
     mocker.patch.object(worker._stop, "is_set", side_effect=[False, False, True])
     sent: list[tuple[str, bytes]] = []
     mocker.patch.object(worker._stop, "wait", side_effect=lambda _: sent.extend(hub.drain(1.0)))
     worker._run()
 
-    trips = [json.loads(payload)["d"] for _, payload in sent]
-    self.assertEqual([(trip["id"], trip["state"]) for trip in trips], [("b1-1", "active")])
+    messages = [json.loads(payload) for _, payload in sent]
+    trips = [msg["d"] for msg in messages if msg["t"] == "trip"]
+    self.assertEqual([(trip["id"], trip["state"], trip["takeovers"]) for trip in trips], [("b1-1", "active", 0)])
+    assert trips[0]["distance_m"] == 0
+    self.assertEqual([msg["d"]["v_ego"] for msg in messages if msg["t"] == "driving"], [] if invalid else [10.0])
 
   def test_driving_data_ends_with_the_drive(self, mocker):
     sm = mocker.patch.object(telemetry.messaging, "SubMaster").return_value
     states = {name: mocker.MagicMock() for name in ("deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents")}
     states["carState"].vEgo, states["carState"].aEgo, states["carState"].vCruise = 20.0, 0.0, 100.0
     sm.__getitem__.side_effect = states.__getitem__
+    sm.recv_frame = {"carState": 0}
     sm.valid = {"deviceState": True, "carState": True, "selfdriveState": False, "gpsLocationExternal": False, "gpsLocation": False}
     hub = TelemetryHub()
     worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub)

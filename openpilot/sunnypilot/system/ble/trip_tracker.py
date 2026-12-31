@@ -202,11 +202,15 @@ class TripTracker:
     self._last_status = status
     self._last_hard_brake_at = now - HARD_BRAKE_COOLDOWN
 
+  def pause(self) -> None:
+    """Keep the trip, but don't infer distance or takeovers across a gap in samples."""
+    self._last_now = None
+    self._last_status = "disengaged"
+
   def _end_trip(self) -> None:
     trip = self._trip
     if trip is None:
       return
     trip.state = "ended"
     trip.ended_at_ms = int(self._wall() * 1000)
-    self._last_now = None
-    self._last_status = "disengaged"
+    self.pause()
