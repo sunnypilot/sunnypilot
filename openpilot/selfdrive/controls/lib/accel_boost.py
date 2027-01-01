@@ -4,6 +4,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 
 PLAN_GATE = [-0.5, 1.0]  # m/s the plan runs ahead of holding the current speed: no boost at 0.5 behind, full boost at 1 ahead
+CURVE_GATE = [-0.25, 0.0]  # m/s^2 of curve slowdown: no boost at 0.25, full boost at none
 
 
 def get_accel_boost(personality=log.LongitudinalPersonality.standard):
@@ -33,7 +34,7 @@ class AccelBoost:
     # m/s the plan's average speed over the next 10 s (distance / time) runs ahead of the current speed
     plan_ahead = pos.x[-1] / pos.t[-1] - max(sm['carState'].vEgo, 1.0) if len(pos.x) else PLAN_GATE[0]
     self.plan_ahead_filter.update(plan_ahead)
-    gate = np.interp(self.plan_ahead_filter.x, PLAN_GATE, [0.0, 1.0]) if curve_offset == 0.0 else 0.0  # clear road ahead, none while slowing for a curve
+    gate = np.interp(self.plan_ahead_filter.x, PLAN_GATE, [0.0, 1.0]) * np.interp(curve_offset, CURVE_GATE, [0.0, 1.0])  # clear road ahead
     self.bias_filter.x = min(self.bias_filter.x, bias * gate)  # drop at once when a slowdown shows up in the plan
     self.bias_filter.update(bias * gate)  # come back slowly once it clears
 
