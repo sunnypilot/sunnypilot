@@ -9,6 +9,8 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 
 from opendbc.car.chrysler.values import RAM_DT
+from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -41,6 +43,14 @@ class CarSpecificEventsSP:
           self.low_speed_alert = True
       if self.low_speed_alert:
         events.add(EventName.belowSteerSpeed)
+
+    elif self.CP.brand == 'hyundai':
+      # A wheel-speed standstill can persist after pedal release while the car starts to creep.
+      # Only veto a new engagement. Never interrupt an active stop or infer hold from TCS bits.
+      if (self.CP.carFingerprint == HYUNDAI.HYUNDAI_TUCSON_4TH_GEN and self.CP.flags & HyundaiFlags.HYBRID and
+          self.CP_SP.flags & HyundaiFlagsSP.CCNC and self.CP.openpilotLongitudinalControl and
+          CS.standstill and not CS.brakePressed and events.has(EventName.buttonEnable)):
+        events.add(EventName.belowEngageSpeed)
 
     elif self.CP.brand == 'toyota':
       if self.CP.openpilotLongitudinalControl:
