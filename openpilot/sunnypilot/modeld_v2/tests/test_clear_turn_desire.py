@@ -15,8 +15,12 @@ from tinygrad.engine.jit import TinyJit
 from tinygrad.renderer import Compiler
 from tinygrad.tensor import Tensor
 
+from openpilot.cereal import custom
+from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.modeld import ModelState, _clear_turns, is_turn_finished
+from openpilot.sunnypilot.modeld_v2.modeld import ModelState, TurnExit, _clear_turns
+
+TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 
 def make_model(chestnut: bool, **queues: Tensor) -> ModelState:
@@ -60,7 +64,16 @@ class TestClearTurnDesire(OpenpilotTestCase):
         assert (second.numpy() == 1).all()
     assert (model.adapter.input_queues['img_q'].numpy() == 1).all()
 
-  def test_stale_pulse_does_not_keep_an_unwound_turn_alive(self):
-    still_turning = [0., 0.96, 0., 0., 0., 0., 0., 0.]
-    assert is_turn_finished(still_turning, steering_angle_degrees=25.)
-    assert not is_turn_finished(still_turning, steering_angle_degrees=-350.)
+  @parameterized.expand([(TurnDirection.turnLeft, 1), (TurnDirection.turnRight, -1)])
+  def test_stale_pulse_ends_with_the_wheel_but_not_before_the_turn(self, direction, sign):
+    model_still_turning = [0., 0.48, 0.48, 0., 0., 0., 0., 0.]
+
+    def clears(desire_direction, *steering_toward_turn):
+      return [turn_exit.update(desire_direction, model_still_turning, sign * degrees) for degrees in steering_toward_turn]
+
+    turn_exit = TurnExit()
+    assert not any(clears(direction, 0, 150, 25))
+    assert clears(TurnDirection.none, 25, 10) == [True, False]
+
+    assert not any(clears(direction, -120, 5))
+    assert clears(TurnDirection.none, 5, 30, 150, 60, 30, 10) == [False, False, False, False, True, False]
