@@ -25,6 +25,7 @@ class ControlsExt(ModelStateBase):
     self.CP = CP
     self.params = params
     self._param_update_time: float = 0.0
+    self.lagd_toggle = self.params.get_bool("LagdToggle")
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lat_active = False
     self._lead_frame = -1
@@ -46,10 +47,17 @@ class ControlsExt(ModelStateBase):
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
 
-      if self.CP.lateralTuning.which() == 'torque':
-        self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
+      self.lagd_toggle = self.params.get_bool("LagdToggle")
+      self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
 
       self._param_update_time = time.monotonic()
+
+  def get_controls_lat_delay(self, sm: messaging.SubMaster) -> float:
+    # LagdToggle on: lagd's live value, read every frame as in stock
+    # off: the fixed steerActuatorDelay + software delay, refreshed every PARAMS_UPDATE_PERIOD
+    if self.lagd_toggle:
+      return sm["lateralDelay"].lateralDelay
+    return self.lat_delay
 
   def get_lat_active(self, sm: messaging.SubMaster) -> bool:
     self.lat_active = self._get_lat_active(sm)
