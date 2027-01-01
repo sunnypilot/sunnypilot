@@ -57,6 +57,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeC
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
+TURN_UNWOUND_STEERING_DEGREES = 45
 
 
 def _pkl_exists(path):
@@ -76,6 +77,12 @@ def _find_driving_pkl(bundle):
   if _pkl_exists(pkl_path):
     return pkl_path
   return None
+
+
+def is_turn_finished(desire_state, steering_angle_degrees: float) -> bool:
+  # the stale pulse itself holds desire_state up for seconds, so an unwound wheel also ends the turn
+  return (abs(steering_angle_degrees) < TURN_UNWOUND_STEERING_DEGREES or
+          desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1)
 
 
 def _clear_turns(queues: list[Tensor]) -> None:
@@ -549,9 +556,9 @@ def main(demo=False):
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
-      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the turn is finished
       turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
-      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
+      if turn_clear_pending and is_turn_finished(desire_state, sm['carState'].steeringAngleDeg):
         turn_clear_pending = False
         turn_clear_due = True
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state

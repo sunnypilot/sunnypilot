@@ -16,7 +16,7 @@ from tinygrad.renderer import Compiler
 from tinygrad.tensor import Tensor
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.modeld import ModelState, _clear_turns
+from openpilot.sunnypilot.modeld_v2.modeld import ModelState, _clear_turns, is_turn_finished
 
 
 def make_model(chestnut: bool, **queues: Tensor) -> ModelState:
@@ -59,3 +59,8 @@ class TestClearTurnDesire(OpenpilotTestCase):
       if queue is first:
         assert (second.numpy() == 1).all()
     assert (model.adapter.input_queues['img_q'].numpy() == 1).all()
+
+  def test_stale_pulse_does_not_keep_an_unwound_turn_alive(self):
+    still_turning = [0., 0.96, 0., 0., 0., 0., 0., 0.]
+    assert is_turn_finished(still_turning, steering_angle_degrees=25.)
+    assert not is_turn_finished(still_turning, steering_angle_degrees=-350.)
