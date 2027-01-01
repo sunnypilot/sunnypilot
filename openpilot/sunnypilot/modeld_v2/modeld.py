@@ -22,7 +22,7 @@ from setproctitle import setproctitle
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.messaging import PubMaster, SubMaster
@@ -55,8 +55,12 @@ from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
+TurnDirection = custom.ModelDataV2SP.TurnDirection
+
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
+TURN_SWUNG_STEERING_DEGREES = 90
+TURN_UNWOUND_STEERING_DEGREES = 45
 
 
 def _pkl_exists(path):
@@ -76,6 +80,29 @@ def _find_driving_pkl(bundle):
   if _pkl_exists(pkl_path):
     return pkl_path
   return None
+
+
+class TurnExit:
+  def __init__(self):
+    self.direction = TurnDirection.none
+    self.wheel_swung = False
+
+  def update(self, direction, desire_state, steering_angle_degrees: float) -> bool:
+    if direction not in (TurnDirection.none, self.direction):
+      self.direction = direction
+      self.wheel_swung = False
+    if self.direction == TurnDirection.none:
+      return False
+
+    steering_toward_turn = steering_angle_degrees if self.direction == TurnDirection.turnLeft else -steering_angle_degrees
+    self.wheel_swung |= steering_toward_turn > TURN_SWUNG_STEERING_DEGREES
+    # a stale re-pulse holds desire_state up for seconds, and a straight wheel alone also describes a turn that has not started
+    wheel_unwound = self.wheel_swung and steering_toward_turn < TURN_UNWOUND_STEERING_DEGREES
+    model_finished = desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1
+    if direction != TurnDirection.none or not (wheel_unwound or model_finished):
+      return False
+    self.direction = TurnDirection.none
+    return True
 
 
 def _clear_turns(queues: list[Tensor]) -> None:
@@ -404,7 +431,7 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
-  turn_clear_pending = False
+  turn_exit = TurnExit()
   turn_clear_due = False
 
   while True:
@@ -547,13 +574,9 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
-      turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
-      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
-      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
-      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
-        turn_clear_pending = False
-        turn_clear_due = True
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the turn is finished
+      turn_clear_due |= turn_exit.update(DH.lane_turn_direction, desire_state, sm['carState'].steeringAngleDeg)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
