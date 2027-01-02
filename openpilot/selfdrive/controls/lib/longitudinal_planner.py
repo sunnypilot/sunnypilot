@@ -17,13 +17,14 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
-from openpilot.sunnypilot.selfdrive.controls.lib.soft_stop import soft_stop_accel
+from openpilot.sunnypilot.selfdrive.controls.lib.soft_stop import SoftStop
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 MAX_TARGET_RISE_JERK = 2.0
+URGENT_TIME_TO_COLLISION = 3.0
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 LAUNCH_JERK_SPEEDS = [1.0, 3.0]
 LAUNCH_JERK_LIMITS = [1.2, 5.0]
@@ -46,6 +47,11 @@ def limit_target_rise(a_target, a_target_previous, dt):
   return min(a_target, a_target_previous + MAX_TARGET_RISE_JERK * dt)
 
 
+def needs_urgent_braking(lead, a_target):
+  closing_speed = -lead.vRel
+  return lead.present and lead.dRel < URGENT_TIME_TO_COLLISION * closing_speed and closing_speed**2 > -2 * a_target * lead.dRel
+
+
 class LongitudinalPlanner(LongitudinalPlannerSP):
   def __init__(self, CP, CP_SP, init_v=0.0, init_a=0.0, dt=DT_MDL):
     self.CP = CP
@@ -55,6 +61,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
+    self.soft_stop = SoftStop()
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -95,8 +102,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
 
-    # No change cost when user is controlling the speed, or when standstill
-    prev_accel_constraint = not (reset_state or sm['carState'].standstill)
+    # No change cost when user is controlling the speed, when standstill, or when a close lead needs more braking now
+    urgent_braking = needs_urgent_braking(sm['radarState'].leadOne, self.output_a_target)
+    prev_accel_constraint = not (reset_state or sm['carState'].standstill or urgent_braking)
 
     # Get new v_cruise and a_target from Smart Cruise Control and Speed Limit Assist
     prev_output_a_target = self.output_a_target  # the cruise law's lower bound, before update_targets reseeds it
@@ -135,7 +143,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     has_lead = sm['radarState'].leadOne.present or sm['radarState'].leadTwo.present
-    output_a_target_e2e = soft_stop_accel(output_a_target_e2e, v_ego, has_lead)
+    orientation = sm['carControl'].orientationNED
+    pitch = orientation[1] if len(orientation) == 3 else 0.0
+    output_a_target_e2e = self.soft_stop.update(output_a_target_e2e, v_ego, has_lead, pitch)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
