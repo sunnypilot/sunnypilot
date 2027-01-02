@@ -9,7 +9,7 @@ import numpy as np
 import raylib_nb as rl
 import threading
 import subprocess
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from collections.abc import Callable
 from collections import deque
 from enum import IntEnum, StrEnum
@@ -217,6 +217,7 @@ class GuiApplication(GuiApplicationExt):
     self._ffmpeg_thread: threading.Thread | None = None
     self._ffmpeg_stop_event: threading.Event | None = None
     self._textures: dict[str, rl.Texture] = {}
+    self._window_cleanup = ExitStack()
     self._target_fps: int = _DEFAULT_FPS
     self._frame = 0
     self._window_close_requested = False
@@ -547,10 +548,15 @@ class GuiApplication(GuiApplicationExt):
         self._ffmpeg_proc.terminate()
         self._ffmpeg_proc.wait()
 
+  def on_window_close(self, callback: Callable[[], None]) -> None:
+    """Release renderer resources while the window context is still live."""
+    self._window_cleanup.callback(callback)
+
   def close(self):
     if not rl.is_window_ready():
       return
 
+    self._window_cleanup.close()
     for texture in self._textures.values():
       rl.unload_texture(texture)
     self._textures = {}
