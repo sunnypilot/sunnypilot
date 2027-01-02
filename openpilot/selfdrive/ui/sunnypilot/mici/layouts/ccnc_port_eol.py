@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pyray as rl
 from openpilot.selfdrive.ui.mici.layouts.onboarding import QRCodeWidget
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
-from openpilot.selfdrive.ui.sunnypilot.layouts.ccnc_port_eol import CCNC_PORT_EOL_URL, ReadDelay
+from openpilot.selfdrive.ui.sunnypilot.layouts.ccnc_port_eol import CCNC_PORT_EOL_URL, ReadDelay, switch_branch
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.mici_setup import GreyBigButton
 from openpilot.system.ui.widgets.scroller import Scroller
@@ -24,10 +24,10 @@ class MiciCcncPortEolNotice(Scroller):
       self._scroller.add_widgets([
         GreyBigButton("officially\nsupported", "scroll to continue",
                       gui_app.texture("icons_mici/setup/green_info.png", 64, 64)),
-        GreyBigButton(car_name.lower(), "is supported on master"),
+        GreyBigButton(car_name.lower(), "is officially supported"),
         GreyBigButton("", "ccnc-port is no longer updated."),
-        GreyBigButton("switch to staging", "to keep getting updates"),
-        self._held(BigConfirmationCircleButton("switch to\nstaging", gui_app.texture("icons_mici/settings/device/update.png", 64, 64), on_switch)),
+        GreyBigButton(f"switch to {switch_branch()}", "to keep getting updates"),
+        self._held(BigConfirmationCircleButton(f"switch to\n{switch_branch()}", gui_app.texture("icons_mici/settings/device/update.png", 64, 64), on_switch)),
         GreyBigButton("scan the QR code", "for details"),
         QRCodeWidget(CCNC_PORT_EOL_URL),
         self._held(BigConfirmationCircleButton("not\nnow", check, on_ack)),

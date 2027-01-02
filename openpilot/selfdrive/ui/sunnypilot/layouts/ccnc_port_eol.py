@@ -9,19 +9,23 @@ import subprocess
 from collections.abc import Callable
 
 import pyray as rl
+from openpilot.common.hardware import HARDWARE
 from openpilot.common.qrcode import make_texture
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
+from openpilot.system.ui.widgets.confirm_dialog import alert_dialog
 from openpilot.system.ui.widgets.label import Label
 
 CCNC_PORT_EOL_URL = "https://community.sunnypilot.ai/t/ccnc-port-non-hda2-hda2-supported-vehicles-features/1064/337?u=sunnyhaibin"
-SWITCH_BRANCH = "staging"
+RELEASE_BRANCHES = {"mici": "release-mici", "tizi": "release-tizi"}
+# release v2026.003.000 sends these cars' camera the wrong cruise buttons message with openpilot longitudinal
+STAGING_PLATFORMS = ("KIA_K5_2025", "KIA_SORENTO_2024")
 READ_SECONDS = 10
 
-# Merged into master and built into staging. Keyed on ccnc-port platform names, which never change; the FW is the
+# Merged into master and built into staging and release. Keyed on ccnc-port platform names, which never change; the FW is the
 # camera and radar FW master also lists, so a car whose FW master lacks is not sent to a branch that won't recognize it.
 CCNC_PORT_SUPPORTED: dict[str, tuple[str, set[bytes]]] = {
   "HYUNDAI_SONATA_HEV_2024": ("Hyundai Sonata Hybrid 2024-26", {
@@ -120,6 +124,12 @@ def supported_car_name() -> str | None:
   return name
 
 
+def switch_branch() -> str:
+  if ui_state.CP is not None and ui_state.CP.carFingerprint in STAGING_PLATFORMS:
+    return "staging"
+  return RELEASE_BRANCHES.get(HARDWARE.get_device_type(), "staging")
+
+
 class ReadDelay:
   # counts from the first frame drawn with the screen on, so the notice is seen for the whole delay
   def __init__(self):
@@ -140,9 +150,11 @@ class ReadDelay:
 
 class CcncPortEolGate:
   # The ack param clears on boot and on every offroad transition, so the notice is shown again after each drive.
-  def __init__(self, main: Widget, notice_cls: Callable[[Callable[[], None], Callable[[], None], str | None], Widget]):
+  def __init__(self, main: Widget, notice_cls: Callable[[Callable[[], None], Callable[[], None], str | None], Widget],
+               dialog: Callable[[str], Widget] = alert_dialog):
     self._main = main
     self._notice_cls = notice_cls
+    self._dialog = dialog
     self._notice: Widget | None = None
     self._acked = False
     gui_app.add_nav_stack_tick(self._tick)
@@ -152,6 +164,8 @@ class CcncPortEolGate:
       self._acked = False
     elif not self._acked and gui_app.get_active_widget() is self._main:
       # built per drive: CarParamsPersistent first appears after the device's first drive
+      # the first tick runs before the params thread starts
+      ui_state.update_params()
       self._notice = self._notice_cls(self._on_ack, self._on_switch, supported_car_name())
       gui_app.push_widget(self._notice)
 
@@ -161,9 +175,10 @@ class CcncPortEolGate:
     gui_app.pop_widgets_to(self._main, instant=True)
 
   def _on_switch(self):
-    ui_state.params.put("UpdaterTargetBranch", SWITCH_BRANCH, block=True)
-    subprocess.run(["pkill", "-SIGUSR1", "-f", "openpilot.system.updated.updated"], check=False)
+    ui_state.params.put("UpdaterTargetBranch", switch_branch(), block=True)
+    subprocess.run(["pkill", "-SIGHUP", "-f", "openpilot.system.updated.updated"], check=False)
     self._on_ack()
+    gui_app.push_widget(self._dialog(tr("Downloading {}. Stay on Wi-Fi, then tap the update alert to reboot.").format(switch_branch())))
 
 
 class CcncPortEolNotice(Widget):
@@ -172,8 +187,8 @@ class CcncPortEolNotice(Widget):
     self._car_name = car_name
     if car_name:
       title = tr("Your car is now officially supported")
-      desc = tr("ccnc-port will not receive any more functional updates. Your car is supported on sunnypilot master.\n\n" +
-                "Switch to staging to keep getting updates. Scan the QR code for details.")
+      desc = tr("ccnc-port will not receive any more functional updates.\n\n" +
+                "Switch to {} to keep getting updates. Scan the QR code for details.").format(switch_branch())
     else:
       title = tr("This branch is no longer updated")
       desc = tr("ccnc-port will not receive any more functional updates. ccNC support is moving to master.\n\n" +
@@ -186,7 +201,7 @@ class CcncPortEolNotice(Widget):
                        text_alignment=TextAlignment.LEFT, text_alignment_vertical=TextAlignmentVertical.TOP)
     self._delay = ReadDelay()
     ack_text = tr("Not now") if car_name else tr("I understand")
-    switch_text = tr("Switch to staging")
+    switch_text = tr("Switch to {}").format(switch_branch())
     self._ack_btn = Button(lambda: self._countdown(ack_text),
                            button_style=ButtonStyle.NORMAL if car_name else ButtonStyle.PRIMARY, click_callback=on_ack)
     self._switch_btn = Button(lambda: self._countdown(switch_text), button_style=ButtonStyle.PRIMARY, click_callback=on_switch)
