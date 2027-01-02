@@ -107,7 +107,7 @@ class TextAlignmentVertical(IntEnum):
 
 def font_fallback(font: rl.Font) -> rl.Font:
   """Use a Noto fallback for languages not covered by Inter."""
-  if multilang.requires_font_fallback():
+  if multilang.requires_font_fallback() and font is not gui_app.road_font:
     return gui_app.fallback_font()
   return font
 
@@ -197,6 +197,8 @@ class GuiApplication(GuiApplicationExt):
 
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
+    self._road_font: rl.Font | None = None
+    self._road_text = ""
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -561,6 +563,10 @@ class GuiApplication(GuiApplicationExt):
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    if self._road_font is not None:
+      rl.unload_font(self._road_font)
+      self._road_font = None
+    self._road_text = ""
 
     if not PC:
       self._mouse.stop()
@@ -669,6 +675,35 @@ class GuiApplication(GuiApplicationExt):
   @property
   def font_chars(self) -> set[str]:
     return self._font_chars
+
+  @property
+  def road_font(self) -> rl.Font | None:
+    """This atlas follows the map label, independent of the interface language."""
+    return self._road_font
+
+  def road_name_font(self, text: str) -> rl.Font:
+    """Keep at most one custom atlas for the current road, including the truncation dots."""
+    regular = self.font(FontWeight.SEMI_BOLD)
+    if text.isascii() or (not multilang.requires_font_fallback() and self._font_chars.issuperset(text)):
+      return regular
+    if text != self._road_text:
+      self._road_text = text
+      if self._road_font is not None:
+        rl.unload_font(self._road_font)
+        self._road_font = None
+      points = sorted(set(map(ord, text + ".?")))
+      with as_file(FONT_DIR) as fonts:
+        for face in (FontWeight.SEMI_BOLD, FontWeight.UNIFONT):
+          font = rl.load_font_ex((fonts / face).as_posix(), 48, points, len(points))
+          if font.texture.id in (0, rl.get_font_default().texture.id):
+            continue
+          # Raylib drops missing glyphs. Keep Inter where possible, otherwise try the wider bundled font.
+          if font.glyphCount == len(points) or (face == FontWeight.UNIFONT and font.glyphCount > 0):
+            rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+            self._road_font = font
+            break
+          rl.unload_font(font)
+    return self._road_font if self._road_font is not None else regular
 
   def fallback_font(self) -> rl.Font:
     language = multilang.language
