@@ -1,0 +1,12 @@
+BO_ 4694 ADAS_DRV_INTERCEPT_OPT: 8 SP
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|0] "0" interceptor
+ SG_ COUNTER : 16|8@1+ (1,0) [0|0] "0" interceptor
+ SG_ REQUESTED_SAFETY_MODE : 31|16@0+ (1,0) [0|65535] "" interceptor
+ SG_ REQUESTED_SAFETY_PARAM : 47|16@0+ (1,0) [0|65535] "" interceptor
+ SG_ FEATURE_1 : 56|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_2 : 57|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_NAV_SEGMENT : 58|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_NAV_SEGMENT_UPDATE : 59|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_NAV_SEGMENT_LIMIT : 60|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_NAV_SUMMARY : 61|1@1+ (1,0) [0|1] "" interceptor
+ SG_ FEATURE_NAV_PROFILE : 62|1@1+ (1,0) [0|1] "" interceptor
