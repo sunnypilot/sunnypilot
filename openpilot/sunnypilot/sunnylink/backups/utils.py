@@ -63,6 +63,22 @@ class KeyDerivation:
 
     return key, iv
 
+  @staticmethod
+  def derive_legacy_aes_key_iv(key_path: str, use_aes_256: bool) -> tuple[bytes, bytes]:
+    """Key derivation of backups made before elliptic curve keys were supported."""
+    key_pem = KeyDerivation._load_key(key_path)
+
+    if use_aes_256:
+      private_key = serialization.load_pem_private_key(key_pem, password=None, backend=default_backend())
+      der_data = private_key.private_bytes(encoding=serialization.Encoding.DER, format=serialization.PrivateFormat.TraditionalOpenSSL,
+                                           encryption_algorithm=serialization.NoEncryption())
+    else:
+      public_key = serialization.load_pem_public_key(key_pem, backend=default_backend())
+      der_data = public_key.public_bytes(encoding=serialization.Encoding.DER, format=serialization.PublicFormat.PKCS1)
+
+    digest = hashlib.sha256(der_data).digest()
+    return digest if use_aes_256 else digest[:16], digest[16:]
+
 
 def uncompress_dat(data):
   """
@@ -116,24 +132,25 @@ def decrypt_compressed_data(encrypted_base64, use_aes_256=False):
   Returns:
       str: Decrypted and decompressed string
   """
-  try:
-    # Decode base64
-    encrypted_data = base64.b64decode(encrypted_base64)
+  for derive in (KeyDerivation.derive_aes_key_iv, KeyDerivation.derive_legacy_aes_key_iv):
+    try:
+      # Decode base64
+      encrypted_data = base64.b64decode(encrypted_base64)
 
-    # Decrypt
-    key, iv = KeyDerivation.derive_aes_key_iv(get_key_path(use_aes_256), use_aes_256)
-    cipher = AESCipher(key, iv)
-    decrypted_data = cipher.decrypt(encrypted_data)
+      # Decrypt
+      key, iv = derive(get_key_path(use_aes_256), use_aes_256)
+      cipher = AESCipher(key, iv)
+      decrypted_data = cipher.decrypt(encrypted_data)
 
-    # Decompress
-    decompressed_data = uncompress_dat(decrypted_data)
+      # Decompress
+      decompressed_data = uncompress_dat(decrypted_data)
 
-    # Decode UTF-8
-    result = decompressed_data.decode('utf-8')
-    return result
-  except Exception as e:
-    print(f"Decryption and decompression failed: {e}")
-    return ""
+      # Decode UTF-8
+      return decompressed_data.decode('utf-8')
+    except Exception as e:
+      print(f"Decryption and decompression failed: {e}")
+
+  return ""
 
 
 def encrypt_compressed_data(text, use_aes_256=True):
