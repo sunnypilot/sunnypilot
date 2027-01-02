@@ -80,6 +80,7 @@ class TripTracker:
     lng: float | None = None,
     bearing_deg: float | None = None,
     drive: int = 0,
+    count_transition: bool = True,
   ) -> bool:
     """Advance trip state. Returns True if a significant state/event transition occurred."""
     if status not in ALL_STATUSES:
@@ -125,9 +126,9 @@ class TripTracker:
 
     if status != self._last_status:
       transitioned = True
-      if status == "override" and self._last_status in ENGAGED_STATUSES:
+      if count_transition and status == "override" and self._last_status in ENGAGED_STATUSES:
         trip.overrides += 1
-      elif status == "disengaged" and self._last_status in ENGAGED_STATUSES:
+      elif count_transition and status == "disengaged" and self._last_status in ENGAGED_STATUSES:
         trip.takeovers += 1
       self._last_status = status
 
@@ -202,11 +203,15 @@ class TripTracker:
     self._last_status = status
     self._last_hard_brake_at = now - HARD_BRAKE_COOLDOWN
 
+  def pause(self) -> None:
+    """Keep the trip, but don't infer distance or takeovers across a gap in samples."""
+    self._last_now = None
+    self._last_status = "disengaged"
+
   def _end_trip(self) -> None:
     trip = self._trip
     if trip is None:
       return
     trip.state = "ended"
     trip.ended_at_ms = int(self._wall() * 1000)
-    self._last_now = None
-    self._last_status = "disengaged"
+    self.pause()

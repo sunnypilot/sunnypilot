@@ -166,15 +166,28 @@ class CerealTelemetryWorker:
       self._thread.join(timeout=1.5)
       self._thread = None
 
+  def _pause(self) -> None:
+    self._tracker.pause()
+    for topic in AVAILABLE_TOPICS:
+      self._hub.update_topic(topic, None)
+
   def _run(self) -> None:
     sm = messaging.SubMaster([
       "deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents", "gpsLocationExternal", "gpsLocation",
     ])
+    empty_sp = sm["selfdriveStateSP"]
+    previous_signals = None
+
     while not self._stop.is_set():
       try:
         sm.update(0)
+        # A reconnect creates a new SubMaster, but the trip may still be active.
+        if not sm.seen["deviceState"]:
+          self._pause()
+          self._stop.wait(WORKER_PERIOD)
+          continue
         now = time.monotonic()
-        started = bool(sm["deviceState"].started) if sm.valid["deviceState"] else False
+        started = bool(sm["deviceState"].started)
         cs = sm["carState"] if sm.valid["carState"] else None
         v_ego = float(cs.vEgo) if cs is not None else 0.0
         a_ego = float(cs.aEgo) if cs is not None else 0.0
@@ -188,11 +201,28 @@ class CerealTelemetryWorker:
               bearing_deg = float(gps.bearingDeg)
               break
 
-        status = engagement_status(sm["selfdriveState"], sm["selfdriveStateSP"], sm["onroadEvents"]) if sm.valid["selfdriveState"] else "disengaged"
+        drive = sm["deviceState"].startedMonoTime
+        status = "disengaged"
+        signals = None
+        if sm.valid["selfdriveState"]:
+          ss = sm["selfdriveState"]
+          sp = sm["selfdriveStateSP"] if sm.valid["selfdriveStateSP"] else None
+          events = sm["onroadEvents"] if sm.valid["onroadEvents"] else None
+          status = engagement_status(ss, sp if sp is not None else empty_sp, events or ())
+          mads = (sp.mads.available, sp.mads.enabled, sp.mads.state) if sp is not None else None
+          override = any(e.overrideLongitudinal for e in events) if events is not None else None
+          signals = ((ss.enabled, ss.state), mads, override)
+
+        # A late message can correct the displayed status without a driver action.
+        # Only count changes in signals present in both samples.
+        count_transition = previous_signals is not None and signals is not None and any(
+          old != new for old, new in zip(previous_signals, signals, strict=True) if old is not None and new is not None
+        )
+        previous_signals = signals
 
         transitioned = self._tracker.update(
           now, started=started, status=status, v_ego=v_ego, a_ego=a_ego, lat=lat, lng=lng, bearing_deg=bearing_deg,
-          drive=sm["deviceState"].startedMonoTime,
+          drive=drive, count_transition=count_transition,
         )
         self._hub.update_topic("trip", self._tracker.snapshot(), force_push=transitioned)
 
@@ -211,6 +241,4 @@ class CerealTelemetryWorker:
       except Exception:
         cloudlog.exception("ble telemetry: worker step failed")
       self._stop.wait(WORKER_PERIOD)
-    # the next subscriber waits for fresh data
-    for topic in AVAILABLE_TOPICS:
-      self._hub.update_topic(topic, None)
+    self._pause()
