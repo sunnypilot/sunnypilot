@@ -150,7 +150,6 @@ class CerealTelemetryWorker:
     self._params = params
     self._hub = hub
     self._tracker = tracker or TripTracker(is_metric=lambda: self._params.get_bool("IsMetric"))
-    self._mads_drive: int | None = None
     self._stop = threading.Event()
     self._thread: threading.Thread | None = None
 
@@ -176,33 +175,26 @@ class CerealTelemetryWorker:
     sm = messaging.SubMaster([
       "deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents", "gpsLocationExternal", "gpsLocation",
     ])
-    last_invalid_frame = -1
     empty_sp = sm["selfdriveStateSP"]
     previous_signals = None
-
-    def fresh(service: str) -> bool:
-      return sm.valid[service] and sm.recv_frame[service] > last_invalid_frame
 
     while not self._stop.is_set():
       try:
         sm.update(0)
         # A reconnect creates a new SubMaster, but the trip may still be active.
-        if not sm.valid["deviceState"]:
-          previous_signals = None
-          if sm.seen["deviceState"]:
-            last_invalid_frame = sm.frame
+        if not sm.seen["deviceState"]:
           self._pause()
           self._stop.wait(WORKER_PERIOD)
           continue
         now = time.monotonic()
         started = bool(sm["deviceState"].started)
-        cs = sm["carState"] if fresh("carState") else None
+        cs = sm["carState"] if sm.valid["carState"] else None
         v_ego = float(cs.vEgo) if cs is not None else 0.0
         a_ego = float(cs.aEgo) if cs is not None else 0.0
 
         lat, lng, bearing_deg = None, None, None
         for gps_svc in ("gpsLocationExternal", "gpsLocation"):
-          if fresh(gps_svc):
+          if sm.valid[gps_svc]:
             gps = sm[gps_svc]
             if gps.hasFix:
               lat, lng = float(gps.latitude), float(gps.longitude)
@@ -212,18 +204,14 @@ class CerealTelemetryWorker:
         drive = sm["deviceState"].startedMonoTime
         status = "disengaged"
         signals = None
-        if fresh("selfdriveState"):
+        if sm.valid["selfdriveState"]:
           ss = sm["selfdriveState"]
-          sp = sm["selfdriveStateSP"] if fresh("selfdriveStateSP") else None
-          events = sm["onroadEvents"] if fresh("onroadEvents") else None
-          status = engagement_status(ss, sp or empty_sp, events or ())
-          if sp is not None:
-            self._mads_drive = drive if sp.mads.available else None
-          # A disabled primary can still mean lateral-only control until MADS arrives.
-          if status != "disengaged" or sp is not None or self._mads_drive != drive:
-            mads = (sp.mads.available, sp.mads.enabled, sp.mads.state) if sp is not None else None
-            override = any(e.overrideLongitudinal for e in events) if events is not None else None
-            signals = ((ss.enabled, ss.state), mads, override)
+          sp = sm["selfdriveStateSP"] if sm.valid["selfdriveStateSP"] else None
+          events = sm["onroadEvents"] if sm.valid["onroadEvents"] else None
+          status = engagement_status(ss, sp if sp is not None else empty_sp, events or ())
+          mads = (sp.mads.available, sp.mads.enabled, sp.mads.state) if sp is not None else None
+          override = any(e.overrideLongitudinal for e in events) if events is not None else None
+          signals = ((ss.enabled, ss.state), mads, override)
 
         # A late message can correct the displayed status without a driver action.
         # Only count changes in signals present in both samples.

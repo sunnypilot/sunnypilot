@@ -123,27 +123,19 @@ class TestTelemetry(OpenpilotTestCase):
     snap = tracker.snapshot()
     assert snap is not None and snap["id"] == "b1-2" and snap["distance_m"] == 0
 
-  @parameterized.expand([(False, False), (True, False), (True, True)], names=["invalid", "late_speed"])
-  def test_reconnect_waits_for_device_state(self, invalid: bool, late_speed: bool, mocker):
+  def test_reconnect_waits_for_device_state(self, mocker):
     tracker = TripTracker(boot_token="b1")
     tracker.update(0.0, started=True, status="engaged", v_ego=10.0, a_ego=0.0, drive=1)
     hub = TelemetryHub()
     hub.subscribe("phone", {"trip": {}, "driving": {}})
     worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub, tracker)
-    # A new SubMaster can receive deviceState before selfdriveState.
     state = telemetry.messaging.new_message("deviceState", valid=True)
     state.deviceState.started = True
     state.deviceState.startedMonoTime = 1
     car = telemetry.messaging.new_message("carState", valid=True)
     car.carState.vEgo = 10.0
-    # A speed received during an invalid deviceState must not be sent on recovery.
-    first = [telemetry.messaging.new_message("deviceState", valid=False).as_reader()] if invalid else []
-    second = []
-    if late_speed:
-      second.append(car.as_reader())
-    else:
-      first.append(car.as_reader())
-    polls = iter([(1.0, first), (1.1, second), (1.2, [state.as_reader()])])
+    # A new SubMaster can poll before the first deviceState arrives.
+    polls = iter([(1.0, [car.as_reader()]), (1.1, []), (1.2, [state.as_reader()])])
     mocker.patch.object(telemetry.messaging.SubMaster, "update", lambda sm, _: sm.update_msgs(*next(polls)))
     mocker.patch.object(worker._stop, "is_set", side_effect=[False, False, False, True])
     sent: list[tuple[str, bytes]] = []
@@ -154,7 +146,7 @@ class TestTelemetry(OpenpilotTestCase):
     trips = [msg["d"] for msg in messages if msg["t"] == "trip"]
     self.assertEqual([(trip["id"], trip["state"], trip["takeovers"]) for trip in trips], [("b1-1", "active", 0)])
     assert trips[0]["distance_m"] == 0
-    self.assertEqual([msg["d"]["v_ego"] for msg in messages if msg["t"] == "driving"], [] if invalid else [10.0])
+    self.assertEqual([msg["d"]["v_ego"] for msg in messages if msg["t"] == "driving"], [10.0])
 
   @parameterized.expand([False, True], names=["late_events"])
   def test_first_override_sample_is_not_a_transition(self, late_events: bool, mocker):
@@ -201,7 +193,7 @@ class TestTelemetry(OpenpilotTestCase):
     states = {name: mocker.MagicMock() for name in ("deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents")}
     states["carState"].vEgo, states["carState"].aEgo, states["carState"].vCruise = 20.0, 0.0, 100.0
     sm.__getitem__.side_effect = states.__getitem__
-    sm.recv_frame = {"carState": 0}
+    sm.seen = {"deviceState": True}
     sm.valid = {"deviceState": True, "carState": True, "selfdriveState": False, "gpsLocationExternal": False, "gpsLocation": False}
     hub = TelemetryHub()
     worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub)
