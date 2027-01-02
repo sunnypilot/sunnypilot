@@ -393,6 +393,11 @@ function op_switch() {
   fi
   BRANCH="$1"
 
+  if [[ -n "$DRY" ]]; then
+    echo "Would switch to $REMOTE/$BRANCH, discard local changes and remove untracked files."
+    return 0
+  fi
+
   op_get_openpilot_dir
   cd "$OPENPILOT_ROOT"
 
