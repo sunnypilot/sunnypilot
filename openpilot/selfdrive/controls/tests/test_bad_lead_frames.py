@@ -53,12 +53,12 @@ class TestBadLeadFrames(OpenpilotTestCase):
       targets.append(float(self.planner.output_a_target))
     return targets
 
-  @parameterized.expand([(1,), (2,), (3,), (5,)])
-  def test_false_lead_is_released(self, bad_frames):
+  @parameterized.expand([(1, 0.2), (2, 1.0), (3, 1.4), (5, 1.8)])
+  def test_false_lead_is_released(self, bad_frames, max_speed_lost):
     self.drive(40)
     targets = self.drive(bad_frames, stopped_lead=True) + self.drive(40)
     speed_lost = -sum(targets) * DT_MDL
-    assert speed_lost < 2.0
+    assert speed_lost < max_speed_lost
 
   def test_real_lead_reaches_full_braking(self):
     self.drive(40)

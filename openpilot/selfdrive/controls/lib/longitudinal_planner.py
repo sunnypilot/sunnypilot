@@ -26,7 +26,9 @@ A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 MAX_TARGET_RISE_JERK = 2.0
 UNCONFIRMED_RISE_JERK = 10.0
+UNCONFIRMED_CHANGE_WEIGHT = 0.4
 URGENT_TIME_TO_COLLISION = 3.0
+URGENT_IGNORE_FRAMES = 2
 URGENT_CONFIRM_FRAMES = 6
 URGENT_FORGET_PER_FRAME = 0.1
 RELEASE_SMOOTH_SECONDS = 0.3
@@ -121,19 +123,24 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.a_cruise = self.output_a_target
       self.accel_boost.reset()
       self.curve_speed.reset()
+      self.urgent_frames = 0.0
+      self.urgent_confirmed = False
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
 
     # No change cost when user is controlling the speed or when standstill, less the longer a close lead needs more braking now
     urgent_braking = needs_urgent_braking(sm['radarState'].leadOne, self.output_a_target)
+    urgency = max(self.urgent_frames - URGENT_IGNORE_FRAMES, 0.0) / (URGENT_CONFIRM_FRAMES - URGENT_IGNORE_FRAMES)
     if urgent_braking:
       self.urgent_frames = min(self.urgent_frames + 1, URGENT_CONFIRM_FRAMES)
     else:
       self.urgent_frames = max(self.urgent_frames - URGENT_FORGET_PER_FRAME, 0.0)
     self.urgent_confirmed = self.urgent_frames == URGENT_CONFIRM_FRAMES or (self.urgent_confirmed and self.urgent_frames > 0)
     free_release = self.urgent_frames > 0 and not (urgent_braking or self.urgent_confirmed)
-    accel_change_weight = 0.0 if reset_state or sm['carState'].standstill else (1 - self.urgent_frames / URGENT_CONFIRM_FRAMES)**3
+    accel_change_weight = 0.0 if reset_state or sm['carState'].standstill else (1 - urgency)**3
+    if free_release:
+      accel_change_weight = min(accel_change_weight, UNCONFIRMED_CHANGE_WEIGHT)
 
     # Get new v_cruise and a_target from Smart Cruise Control and Speed Limit Assist
     prev_output_a_target = self.output_a_target  # the cruise law's lower bound, before update_targets reseeds it
