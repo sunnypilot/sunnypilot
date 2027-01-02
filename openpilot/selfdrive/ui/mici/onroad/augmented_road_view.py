@@ -347,7 +347,8 @@ class AugmentedRoadView(CameraView):
     else:
       target = NARROW_ROAD_CAM
 
-    self.switch_stream(target)
+    if self.stream_type != target:
+      self.switch_stream(target)
 
   def _update_calibration(self):
     # Update device camera if not already set
