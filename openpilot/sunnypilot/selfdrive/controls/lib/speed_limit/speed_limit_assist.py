@@ -105,8 +105,12 @@ class SpeedLimitAssist:
     }
 
   @property
+  def has_live_speed_limit(self) -> bool:
+    return bool(self._speed_limit > 0.)
+
+  @property
   def speed_limit_changed(self) -> bool:
-    return self._has_speed_limit and bool(self._speed_limit != self.speed_limit_prev)
+    return self.has_live_speed_limit and bool(self._speed_limit != self.speed_limit_prev)
 
   @property
   def v_cruise_cluster_changed(self) -> bool:
@@ -291,9 +295,9 @@ class SpeedLimitAssist:
           self.long_engaged_timer = int(DISABLED_GUARD_PERIOD / DT_MDL)
 
         elif self.long_engaged_timer <= 0:
-          if self.target_set_speed_confirmed:
+          if self.has_live_speed_limit and self.target_set_speed_confirmed:
             self._update_confirmed_state()
-          elif self._has_speed_limit:
+          elif self.has_live_speed_limit:
             self.state = SpeedLimitAssistState.preActive
             self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD[self.pcm_op_long] / DT_MDL)
           else:
@@ -336,7 +340,7 @@ class SpeedLimitAssist:
           if self.speed_limit_changed:
             self.state = SpeedLimitAssistState.preActive
             self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD[self.pcm_op_long] / DT_MDL)
-          elif self._update_non_pcm_long_confirmed_state():
+          elif self.has_live_speed_limit and self._update_non_pcm_long_confirmed_state():
             self.state = SpeedLimitAssistState.active
 
     # DISABLED
@@ -347,9 +351,9 @@ class SpeedLimitAssist:
           self.long_engaged_timer = int(DISABLED_GUARD_PERIOD / DT_MDL)
 
         elif self.long_engaged_timer <= 0:
-          if self._update_non_pcm_long_confirmed_state():
+          if self.has_live_speed_limit and self._update_non_pcm_long_confirmed_state():
             self.state = SpeedLimitAssistState.active
-          elif self._has_speed_limit:
+          elif self.has_live_speed_limit:
             self.state = SpeedLimitAssistState.preActive
             self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD[self.pcm_op_long] / DT_MDL)
           else:
