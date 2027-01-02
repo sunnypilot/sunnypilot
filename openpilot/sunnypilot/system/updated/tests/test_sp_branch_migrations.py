@@ -13,10 +13,14 @@ from openpilot.system.updated.updated import Updater
 
 class TestBranchMigrations(OpenpilotTestCase):
   @parameterized.expand([
-    ("tici", "staging-c3-new", "staging-tici"),
-    ("tici", "dev-c3-new", "staging-tici"),
-    ("tici", "master", "master-tici"),
-    ("tici", "master-dev-c3-new", "master-tici"),
+    ("tici", "staging-tici", "staging"),
+    ("tici", "staging-c3-new", "staging"),
+    ("tici", "staging-c3", "staging"),
+    ("tici", "dev-c3-new", "dev"),
+    ("tici", "dev-c3", "dev"),
+    ("tici", "master-tici", "master"),
+    ("tici", "master-dev-c3-new", "master-dev"),
+    ("tici", "master-dev-c3", "master-dev"),
     ("tizi", "staging-c3-new", "staging"),
     ("tizi", "dev-c3-new", "dev"),
     ("tizi", "master-dev-c3-new", "master-dev"),
@@ -36,10 +40,14 @@ class TestBranchMigrations(OpenpilotTestCase):
 
 
   @parameterized.expand([
-    ("tici", "staging-c3-new", "staging-tici"),
-    ("tici", "dev-c3-new", "staging-tici"),
-    ("tici", "master", "master-tici"),
-    ("tici", "master-dev-c3-new", "master-tici"),
+    ("tici", "staging-tici", "staging"),
+    ("tici", "staging-c3-new", "staging"),
+    ("tici", "staging-c3", "staging"),
+    ("tici", "dev-c3-new", "dev"),
+    ("tici", "dev-c3", "dev"),
+    ("tici", "master-tici", "master"),
+    ("tici", "master-dev-c3-new", "master-dev"),
+    ("tici", "master-dev-c3", "master-dev"),
     ("tizi", "staging-c3-new", "staging"),
     ("tizi", "dev-c3-new", "dev"),
     ("tizi", "master-dev-c3-new", "master-dev"),

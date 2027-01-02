@@ -1,3 +1,8 @@
+sunnypilot Version 2027.001.000 (2027-xx-xx)
+========================
+* What's Changed (sunnypilot/sunnypilot)
+  * [TICI] Restore comma three support by @nyaasen in https://github.com/sunnypilot/sunnypilot/pull/2222
+
 sunnypilot Version 2026.003.000 (2026-12-27)
 ========================
 * What's Changed (sunnypilot/sunnypilot)
