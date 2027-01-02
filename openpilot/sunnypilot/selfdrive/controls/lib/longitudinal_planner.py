@@ -72,8 +72,11 @@ class LongitudinalPlannerSP:
 
     # Speed Limit Assist
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
-    self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
-                    self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp)
+    override = long_override or CS.gasPressed or CS.brakePressed or not sm['carControl'].longActive
+    self.sla.update(long_enabled, override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
+                    self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
+                    sm['carStateSP'] if self.sla._ford and sm.updated['carStateSP'] and sm.valid['carStateSP'] else None,
+                    sm.logMonoTime['carState'] if self.sla._ford else 0)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -84,6 +87,11 @@ class LongitudinalPlannerSP:
 
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
+    if self.sla.pcm_op_long:
+      limited = self.sla.limit_release(self.output_v_target, v_cruise)
+      if limited < self.output_v_target:
+        self.source = LongitudinalPlanSource.speedLimitAssist
+        self.output_v_target = limited
     return self.output_v_target, self.output_a_target
 
   def _update_curve_speed(self) -> None:
@@ -141,9 +149,11 @@ class LongitudinalPlannerSP:
     resolver.distToSpeedLimit = float(self.resolver.distance)
     resolver.source = self.resolver.source
     assist = speedLimit.assist
-    assist.state = self.sla.state
+    assist.state = self.sla.reported_state
     assist.enabled = self.sla.is_enabled
     assist.active = self.sla.is_active
+    assist.confirmSpeed = self.sla.target_set_speed_conv if self.sla.pcm_op_long else 0
+    assist.manualCap = self.sla._manual_cap or 0.
     assist.vTarget = float(self.sla.output_v_target)
     assist.aTarget = float(self.sla.output_a_target)
 
