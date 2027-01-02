@@ -214,6 +214,7 @@ class ToyotaSettings(BrandSettings):
       tss2 = bool(ui_state.CP.flags & ToyotaFlags.TSS2)
       if longitudinal and not enforce_stock and tss2:
         self.tss2_smooth.action_item.set_enabled(not ui_state.engaged)
+        self.tss2_smooth.action_item.set_state(ui_state.params.get_bool("ToyotaTSS2Smooth"))
         new_desc = tr(DESCRIPTIONS["tss2_smooth"])
         show_desc = False
       else:
