@@ -16,6 +16,7 @@ from openpilot.common.utils import get_upload_stream
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware.hw import Paths
+from openpilot.system.loggerd.upload_retry import UploadRetry
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.common.swaglog import cloudlog
 
@@ -76,6 +77,7 @@ class Uploader:
     self.dongle_id = dongle_id
     self.api = Api(dongle_id)
     self.root = root
+    self.retries = UploadRetry()
 
     self.params = Params()
 
@@ -86,6 +88,8 @@ class Uploader:
     self.immediate_priority = {"qlog": 0, "qlog.zst": 0, "qcamera.ts": 1}
 
   def list_upload_files(self, metered: bool) -> Iterator[tuple[str, str, str]]:
+    deferred = self.retries.pending()
+
     r = self.params.get("AthenadRecentlyViewedRoutes")
     requested_routes = [] if r is None else [route for route in r.split(",") if route]
 
@@ -102,6 +106,8 @@ class Uploader:
       for name in sorted(names, key=lambda n: self.immediate_priority.get(n, 1000)):
         key = os.path.join(logdir, name)
         fn = os.path.join(path, name)
+        if fn in deferred:
+          continue
         # skip files already uploaded
         try:
           ctime = os.path.getctime(fn)
@@ -156,6 +162,9 @@ class Uploader:
       stream, _ = get_upload_stream(fn, compress)
       response = requests.put(url, data=stream, headers=headers, timeout=10)
       return response
+    except requests.exceptions.ReadTimeout:
+      self.retries.defer(fn)
+      raise
     finally:
       if stream:
         stream.close()
