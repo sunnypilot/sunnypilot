@@ -25,6 +25,11 @@ A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 MAX_TARGET_RISE_JERK = 2.0
 URGENT_TIME_TO_COLLISION = 3.0
+RELEASE_SMOOTH_SECONDS = 0.3
+MAX_RELEASE_LAG = 0.5
+SMOOTH_MIN_SPEED = 3.0
+HANDOFF_ROUNDING_SPEEDS = [3.0, 10.0]
+HANDOFF_ROUNDING_WIDTHS = [0.0, 0.6]
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 LAUNCH_JERK_SPEEDS = [1.0, 3.0]
 LAUNCH_JERK_LIMITS = [1.2, 5.0]
@@ -47,6 +52,17 @@ def limit_target_rise(a_target, a_target_previous, dt):
   return min(a_target, a_target_previous + MAX_TARGET_RISE_JERK * dt)
 
 
+def smooth_release(a_target, a_target_previous, dt):
+  rise = np.clip(a_target - a_target_previous, 0.0, MAX_RELEASE_LAG)
+  return float(a_target - rise * np.exp(-dt / RELEASE_SMOOTH_SECONDS))
+
+
+def round_handoff(a_target_mpc, a_target_model, v_ego):
+  width = np.interp(v_ego, HANDOFF_ROUNDING_SPEEDS, HANDOFF_ROUNDING_WIDTHS)
+  overlap = max(width - abs(a_target_mpc - a_target_model), 0.0)
+  return min(a_target_mpc, a_target_model) - (overlap**2 / (4 * width) if overlap else 0.0)
+
+
 def needs_urgent_braking(lead, a_target):
   closing_speed = -lead.vRel
   return lead.present and lead.dRel < URGENT_TIME_TO_COLLISION * closing_speed and closing_speed**2 > -2 * a_target * lead.dRel
@@ -65,6 +81,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
+    self.model_a_target = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
 
@@ -142,6 +159,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    smooth = v_ego > SMOOTH_MIN_SPEED and not (reset_state or urgent_braking)
+    if smooth:
+      output_a_target_e2e = smooth_release(output_a_target_e2e, self.model_a_target, self.dt)
+    self.model_a_target = output_a_target_e2e
     has_lead = sm['radarState'].leadOne.present or sm['radarState'].leadTwo.present
     orientation = sm['carControl'].orientationNED
     pitch = orientation[1] if len(orientation) == 3 else 0.0
@@ -152,6 +173,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    output_a_target = min(output_a_target, round_handoff(output_a_target_mpc, output_a_target_e2e, v_ego))
+    if smooth:
+      output_a_target = smooth_release(output_a_target, prev_output_a_target, self.dt)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     output_a_target = limit_launch_accel(output_a_target, prev_output_a_target, v_ego, self.dt)
     if not reset_state:
