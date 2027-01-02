@@ -293,6 +293,8 @@ SConscript([
   'openpilot/selfdrive/ui/SConscript',
 ])
 
+SConscript(['openpilot/sunnypilot/SConscript'])
+
 # Build desktop-only tools
 if GetOption('extras') and arch != "comma_arm64":
   SConscript([

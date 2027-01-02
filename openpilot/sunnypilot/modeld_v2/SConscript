@@ -1,0 +1,48 @@
+import ctypes.util
+import glob
+import json
+import os
+from SCons.Script import Value
+from openpilot.common.transformations.camera import _ar_ox_fisheye
+from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+from openpilot.sunnypilot.reproject_c4.geometry import AR_OX_NARROW, AR_OX_WIDE_POP, C4_CAM, FEATHER_PX, OS_NARROW, OS_WIDE, UV_FILL, WIDE_MIN_Z
+from openpilot.sunnypilot.reproject_c4.meter import KNOTS
+from openpilot.sunnypilot.reproject_c4.tables import ALPHA_SHIFT, IDX_MASK, INVALID_BIT
+
+Import('env', 'arch')
+
+# tinygrad's CPU:LLVM backend requires libLLVM, skip the build on PC if it's not available
+if arch not in ('comma_arm64', 'Darwin') and ctypes.util.find_library('LLVM') is None:
+  Return()
+
+lenv = env.Clone()
+lenv.PrependENVPath('PYTHONPATH', Dir('#tinygrad_repo').abspath)
+
+root = Dir('#').abspath
+tinygrad_files = ["#"+x for x in glob.glob("tinygrad_repo/**", recursive=True, root_dir=root)
+                  if 'pycache' not in x and os.path.isfile(os.path.join(root, x))]
+
+# same as selfdrive/modeld/SConscript, except x86_64: scons caches these across machines, so build for any x86-64, not this CPU
+tg_flags = {
+  'comma_arm64': 'DEV=QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1',
+  'Darwin': f'DEV=METAL HCQ_RUNTIME_DEV=CPU:CLANG JIT=2 HOME={os.path.expanduser("~")}',
+  'x86_64': 'DEV=CPU:LLVM:x86_64,x86-64',
+}.get(arch, 'DEV=CPU:LLVM')
+taskset = 'taskset -c 0-7 ' if arch == 'comma_arm64' else ''
+compiler = Dir('#tinygrad_repo/examples/openpilot').abspath
+
+# the comma 3X's cameras reprojected into the comma 4's, for the chestnut's big model
+def frame(w, h):
+  stride, y_height, uv_height, size = get_nv12_info(w, h)
+  return f'{w},{h},{stride},{y_height},{uv_height},{size}'
+
+def compile_reproject(name, args):
+  pkl = File(f"models/reproject_c4_{name}_{src_w}x{src_h}_tinygrad.pkl").abspath
+  cmd = (f'{tg_flags} {taskset}python3 "{compiler}/compile_reproject_{name}.py" --src {frame(src_w, src_h)} --dst {frame(*C4_CAM)} '
+         f'{args} --alpha-shift {ALPHA_SHIFT} --invalid-bit {INVALID_BIT} --output {pkl}')
+  lenv.Command(pkl, tinygrad_files + [File("#openpilot/system/camerad/cameras/nv12_info.py"), Value(cmd)], cmd)
+
+src_w, src_h = _ar_ox_fisheye.width, _ar_ox_fisheye.height
+lenses = json.dumps({"os_wide": OS_WIDE, "os_narrow": OS_NARROW, "ar_ox_wide": AR_OX_WIDE_POP, "ar_ox_narrow": AR_OX_NARROW}, separators=(',', ':'))
+compile_reproject('tables', f"--lenses '{lenses}' --zmin={WIDE_MIN_Z} --feather {FEATHER_PX}")
+compile_reproject('stage', f'--knots {",".join(str(k) for k in KNOTS)} --uv-fill {UV_FILL} --idx-mask {IDX_MASK}')

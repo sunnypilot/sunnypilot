@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 
 import numpy as np
 
+from openpilot.common.transformations.camera import _os_fisheye
 from openpilot.common.transformations.transformations import axis_angle_to_rot
 
 # Rays are in camera axes: x right, y down, z forward. The dict keys are shared with sunnypilot/tinygrad's build scripts.
@@ -24,6 +25,10 @@ AR_OX_WIDE_POP = {"f": 597.732, "cx": 963.936, "cy": 603.959, "k": (-0.011968, 0
 
 # a real comma 4 wide fades out at ~91-95 deg off axis: rays further off the 3X wide's axis are left empty
 WIDE_MIN_Z = np.cos(np.radians(92.0))
+
+C4_CAM = (_os_fisheye.width, _os_fisheye.height)
+FEATHER_PX = 50  # in comma 4 narrow px
+UV_FILL = 128  # neutral chroma: pixels no 3X lens sees come out black
 
 def calib_from_rotvec(rotvec):
   return {"wide": AR_OX_WIDE_POP, "narrow": AR_OX_NARROW, "rotvec": tuple(float(v) for v in rotvec)}
@@ -87,6 +92,7 @@ def rot_from_rotvec(rotvec):
   angle = np.linalg.norm(rotvec)
   return axis_angle_to_rot(np.asarray(rotvec) / (angle or 1), angle)  # same as Rodrigues' formula within 1e-16
 
+# compile_reproject_tables.py builds the stage's tables with this same math in tinygrad: change both together
 def sample_points(out_cam, px, scale, calib):
   # 3X px times scale (0.5 for the chroma planes), (-1, -1) where the 3X lens can't see; off-frame px are left for nv12_index
   if out_cam == "wide":
