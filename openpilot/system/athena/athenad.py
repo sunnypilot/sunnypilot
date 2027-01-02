@@ -269,7 +269,7 @@ def jsonrpc_handler(end_event: threading.Event, localProxyHandler = None, proxy_
       data = recv_queue.get(timeout=1)
       msg = loads(data)
       if is_call(msg):
-        cloudlog.event("athena.jsonrpc_handler.call_method", data=data)
+        cloudlog.event("athena.jsonrpc_handler.call_method", method=msg["method"])
         send_queue_push(handle(msg, dispatcher), SEND_PRIORITY_HIGH)
       elif is_response(msg):
         log_recv_queue.put_nowait(data)
@@ -768,6 +768,17 @@ def cancelUpload(upload_id: str | list[str]) -> dict[str, int | str]:
   cancelled_uploads.update(cancelled_ids)
   UploadQueueCache.cache(upload_queue)
   return {"success": 1}
+
+@dispatcher.add_method(token=regex(r"(?=.{0,512}\Z)(pk\.[\w=-]+\.[\w=-]+)?"))
+def setMapboxToken(token: str) -> dict[str, int]:
+  """Set the public Mapbox token for directions, or clear it with an empty string."""
+  params = Params()
+  if not token:
+    params.remove("MapboxToken")
+  elif params.get("MapboxToken") != token:
+    params.put("MapboxToken", token, block=True)
+  return {"success": 1}
+
 
 @dispatcher.add_method(latitude=number(-90, 90), longitude=number(-180, 180))
 def setNavDestination(latitude: float, longitude: float) -> dict[str, int | str]:

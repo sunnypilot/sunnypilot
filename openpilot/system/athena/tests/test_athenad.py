@@ -105,6 +105,21 @@ class TestAthenadMethods(OpenpilotTestCase):
 
   # *** test cases ***
 
+  def test_mapbox_token(self):
+    set_token = dispatcher["setMapboxToken"]
+    token = "pk.test.abc_123-xyz"
+    assert set_token(token=token) == {"success": 1}
+    assert self.params.get("MapboxToken") == token
+    with mock.patch.object(Params, "put") as put:
+      set_token(token)
+      put.assert_not_called()
+    for invalid in ("sk.test.secret", "tk.test.temp", "pk.bad", "pk.a.b\n", "pk.a." + "b" * 508, None, 42):
+      with self.assertRaises(TypeError):
+        set_token(invalid)
+      assert self.params.get("MapboxToken") == token
+    assert set_token("") == {"success": 1}
+    assert self.params.get("MapboxToken") is None
+
   def test_nav_destination(self):
     set_destination = dispatcher["setNavDestination"]
     destination = {"latitude": 32.875134, "longitude": -117.209777}

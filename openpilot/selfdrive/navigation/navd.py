@@ -52,7 +52,6 @@ class RouteEngine:
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
-    self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
 
   def update(self):
     self.sm.update(0)
@@ -101,8 +100,13 @@ class RouteEngine:
     if lang is not None:
       lang = lang.replace('main_', '')
 
-    token = self.mapbox_token
-    if self.api is not None:
+    # A client can set or clear its token while navd is running.
+    token = self.params.get("MapboxToken") or self.mapbox_token
+    if token is not None:
+      host = "https://api.mapbox.com"
+    else:
+      host = API_HOST.rstrip('/') + '/v1/nav'
+      assert self.api is not None
       token = self.api.get_token()
 
     params = {
@@ -118,11 +122,11 @@ class RouteEngine:
       params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
-    url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
+    url = host + '/directions/v5/mapbox/driving-traffic/' + coords_str
     try:
       resp = requests.get(url, params=params, timeout=10)
       if resp.status_code != 200:
-        cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
+        cloudlog.event("API request failed", status_code=resp.status_code, error=True)
       resp.raise_for_status()
 
       r = resp.json()
@@ -134,8 +138,9 @@ class RouteEngine:
         cloudlog.warning("Got empty route response")
         self.clear_route()
 
-    except requests.exceptions.RequestException:
-      cloudlog.exception("failed to get route")
+    except requests.exceptions.RequestException as e:
+      # Request exceptions can include the full URL, including access_token.
+      cloudlog.error(f"failed to get route: {type(e).__name__}")
       self.clear_route()
 
   def send_instruction(self):

@@ -1,4 +1,5 @@
 import gzip
+import os
 import re
 import struct
 import tempfile
@@ -282,6 +283,26 @@ class TestRouteEngine(unittest.TestCase):
       self.engine.calculate_route((0.002, 0))
     self.engine.send_route()
     return get
+
+  def test_mapbox_token_changes_while_running(self):
+    for env_token in (None, 'pk.env.token'):
+      with patch.dict(os.environ):
+        if env_token is None:
+          os.environ.pop('MAPBOX_TOKEN', None)
+        else:
+          os.environ['MAPBOX_TOKEN'] = env_token
+        self.engine = route_engine(self.sm, self.pm, self.values)
+      self.engine.last_position = (0, 0)
+      self.values['MapboxToken'] = 'pk.client.token'
+      get = self.load_route()
+      self.assertTrue(get.call_args.args[0].startswith('https://api.mapbox.com/'))
+      self.assertEqual(get.call_args.kwargs['params']['access_token'], 'pk.client.token')
+
+      del self.values['MapboxToken']
+      get = self.load_route()
+      host = 'https://api.mapbox.com/' if env_token else 'https://api.commadotai.com/v1/nav/'
+      self.assertTrue(get.call_args.args[0].startswith(host))
+      self.assertEqual(get.call_args.kwargs['params']['access_token'], env_token or 'test-token')
 
   def test_request_and_instruction(self):
     get = self.load_route()
