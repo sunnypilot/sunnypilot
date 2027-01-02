@@ -254,6 +254,12 @@ class TestKnownPanels(OpenpilotTestCase):
     sub_ids = {sp["id"] for sp in _iter_all_sub_panels(steering)}
     assert "mads_settings" in sub_ids
 
+  def test_steering_override_steps(self, schema):
+    steering = next(p for p in schema["panels"] if p["id"] == "steering")
+    items = {item["key"]: item for item in _iter_panel_items(steering)}
+    assert items["TorqueParamsOverrideLatAccelFactor"]["step"] == 0.01
+    assert items["TorqueParamsOverrideFriction"]["step"] == 0.001
+
   def test_mutual_exclusion_torque_nnlc(self, schema):
     """EnforceTorqueControl, EnhancedLatAccel, and NNLC must reference each other in enablement."""
     torque = nnlc = enhanced = None
