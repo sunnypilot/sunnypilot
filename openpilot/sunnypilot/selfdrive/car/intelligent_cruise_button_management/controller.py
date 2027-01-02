@@ -4,11 +4,14 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import numpy as np
+
 from openpilot.cereal import custom
 from opendbc.car.structs import car
 from opendbc.car import structs, apply_hysteresis
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import get_minimum_set_speed
 from openpilot.sunnypilot.selfdrive.car.cruise_ext import CRUISE_BUTTON_TIMER, update_manual_button_timers
 
@@ -59,6 +62,16 @@ class IntelligentCruiseButtonManagement:
     self.v_target = round(self.v_target_ms_last * speed_conv)
     self.v_cruise_min = get_minimum_set_speed(self.is_metric)
     self.v_cruise_cluster = round(CS.cruiseState.speedCluster * speed_conv)
+
+    # While the cluster shows no set speed, or openpilot has none, there is nothing to adjust: hold. Otherwise a raise never
+    # goes past openpilot's own set speed, whatever plan it comes from: the planner runs at 20 Hz and its last message can be
+    # from before the set speed was there (sunnypilot#2114). This only limits a raise; a lower target is the plan's alone.
+    if CS.cruiseState.speedCluster <= 0 or not 0 < CS.vCruise < V_CRUISE_UNSET:
+      self.v_target = self.v_cruise_cluster
+    else:
+      # as the planner computes it: the set speed in m/s as a Float32
+      set_speed = round(float(np.float32(min(CS.vCruise, V_CRUISE_MAX) * CV.KPH_TO_MS)) * speed_conv)
+      self.v_target = min(self.v_target, max(set_speed, self.v_cruise_cluster))
 
   def update_state_machine(self) -> custom.IntelligentCruiseButtonManagement.SendButtonState:
     self.pre_active_timer = max(0, self.pre_active_timer - 1)
