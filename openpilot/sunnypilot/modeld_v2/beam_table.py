@@ -45,5 +45,5 @@ def install_beam_table():
       return scheduler
     return hand_coded_optimizations(scheduler)
 
-  search.beam_search = table_only_beam_search
+  search.beam_search = table_only_beam_search  # ty: ignore[invalid-assignment]
   BEAM.value = BEAM_AMOUNT
